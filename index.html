@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>メディアコンバーター</title>
+    <link rel="icon" type="image/webp" href="favicon.webp">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+    <style>
+        body { font-family: 'Segoe UI', sans-serif; padding: 20px; text-align: center; background: #f4f7f9; color: #333; }
+        #main-container { max-width: 950px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,0.1); position: relative; z-index: 1; }
+        
+        #drop-area { 
+            border: 3px dashed #aaa; border-radius: 10px; padding: 40px 20px; margin: 20px 0; 
+            background: #fff; transition: .3s; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 15px;
+        }
+        #drop-area.highlight { background: #eef; border-color: #007bff; }
+        
+        .select-btn-group { display: flex; gap: 15px; flex-wrap: wrap; justify-content: center; }
+        .select-btn {
+            padding: 10px 20px; font-size: 15px; border: none; border-radius: 25px; cursor: pointer;
+            transition: .2s; font-weight: bold; display: flex; align-items: center; gap: 8px; color: white;
+        }
+        .btn-file { background: #6c757d; } .btn-file:hover { background: #5a6268; }
+        .btn-folder { background: #17a2b8; } .btn-folder:hover { background: #138496; }
+
+        #file-list-area { margin: 20px 0; border: 1px solid #ddd; border-radius: 8px; max-height: 400px; overflow-y: auto; background: #fff; display: none; }
+        .file-list-header { background: #eee; padding: 8px 15px; font-weight: bold; font-size: 0.9em; border-bottom: 1px solid #ddd; display: flex; justify-content: space-between; }
+        .file-item { display: flex; align-items: center; padding: 10px 15px; border-bottom: 1px solid #f0f0f0; gap: 15px; }
+        .file-item.lite-mode { padding: 6px 15px; }
+        
+        .preview-box { width: 60px; height: 60px; flex-shrink: 0; background: #e9ecef; border-radius: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center; border: 1px solid #ddd; position: relative; }
+        .file-item.lite-mode .preview-box { width: 32px; height: 32px; font-size: 16px; }
+        .preview-img { width: 100%; height: 100%; object-fit: cover; }
+        .preview-video { width: 100%; height: 100%; object-fit: cover; }
+        .preview-icon { font-size: 24px; }
+        .mini-player { width: 100%; height: 30px; margin-top: 5px; max-width: 300px; }
+
+        .file-info { flex-grow: 1; overflow: hidden; text-align: left; }
+        .file-name { font-weight: bold; font-size: 0.95em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+        .file-meta { font-size: 0.8em; color: #666; margin-top: 2px; }
+        .remove-btn { color: #dc3545; cursor: pointer; font-size: 1.5em; padding: 0 10px; border-radius: 4px; }
+        .remove-btn:hover { background: #ffebeb; }
+
+        .settings-container { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; margin-bottom: 25px; }
+        .settings-box { flex: 1; min-width: 300px; border: 1px solid #e0e0e0; border-radius: 8px; background: #fafafa; padding: 15px; text-align: left; }
+        .settings-title { font-weight: bold; margin-bottom: 15px; display: block; border-bottom: 2px solid #ddd; padding-bottom: 5px; text-align: center; }
+        .control-group { margin-bottom: 12px; }
+        .control-group label { font-size: 0.9em; font-weight: 600; display: block; margin-bottom: 5px; }
+
+        #loading-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(5px);
+            z-index: 9999; display: none; flex-direction: column;
+            align-items: center; justify-content: center;
+        }
+        .spinner {
+            width: 70px; height: 70px; border: 8px solid #e0e0e0; border-top: 8px solid #007bff;
+            border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        #loading-percent { font-size: 2.5rem; font-weight: bold; color: #333; margin-bottom: 5px; font-variant-numeric: tabular-nums; }
+        #loading-text { font-size: 1.2rem; color: #555; margin-bottom: 5px; font-weight: bold; }
+        #loading-subtext { color: #888; font-size: 0.9rem; }
+        #overlay-progress-bg { width: 300px; height: 10px; background: #ddd; border-radius: 5px; overflow: hidden; margin-top: 10px; }
+        #overlay-progress-bar { width: 0%; height: 100%; background: #007bff; transition: width 0.1s linear; }
+
+        .action-buttons { display: flex; gap: 10px; justify-content: center; margin-top: 20px; }
+        button { padding: 15px 30px; font-size: 18px; border: none; border-radius: 30px; cursor: pointer; transition: .3s; font-weight: bold; }
+        #processButton { background: #007bff; color: white; flex: 2; max-width: 400px; }
+        #processButton:disabled { background: #ccc; cursor: not-allowed; }
+        #clearButton { background: #6c757d; color: white; flex: 1; max-width: 150px; font-size: 16px; }
+
+        #status { margin-top: 20px; padding: 15px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; min-height: 80px; text-align: left; font-family: monospace; max-height: 250px; overflow-y: auto; }
+        .log-success { color: green; } .log-error { color: red; } .log-info { color: blue; } .log-time { color: #6610f2; font-weight: bold; }
+        .hidden { display: none; }
+        input, select { padding: 8px; border-radius: 4px; border: 1px solid #ccc; width: 100%; box-sizing: border-box; }
+        .radio-group label { margin-right: 15px; cursor: pointer; font-weight: normal; }
+    </style>
+</head>
+<body>
+
+    <div id="loading-overlay">
+        <div class="spinner"></div>
+        <div id="loading-percent">0%</div>
+        <div id="overlay-progress-bg"><div id="overlay-progress-bar"></div></div>
+        <div id="loading-text">準備中...</div>
+        <div id="loading-subtext"></div>
+    </div>
+
+    <div id="main-container">
+        
+        <div id="drop-area">
+            <div class="drop-message">ここにファイルをドロップ</div>
+            <div style="font-size:0.9em; color:#aaa; margin:10px 0; pointer-events:none;">または</div>
+            <div class="select-btn-group">
+                <button class="select-btn btn-file" onclick="document.getElementById('fileInput').click()">📄 ファイルを選択</button>
+                <button class="select-btn btn-folder" onclick="document.getElementById('folderInput').click()">📂 フォルダを選択</button>
+            </div>
+        </div>
+
+        <div id="file-list-area">
+            <div class="file-list-header">
+                <span id="file-count-label">待機中のファイル: 0</span>
+                <span id="lite-mode-badge" style="display:none; background:#ffc107; padding:2px 6px; border-radius:4px; font-size:0.8em;">⚡軽量モード</span>
+                <span style="font-size:0.8em; color:#666;">×で削除</span>
+            </div>
+            <div id="file-list-content"></div>
+        </div>
+
+        <div class="settings-container">
+            <!-- 画像設定 -->
+            <div class="settings-box">
+                <span class="settings-title">🖼️ 画像設定</span>
+                <div class="control-group">
+                    <label>出力形式:</label>
+                    <select id="imgFormat">
+                        <option value="jpeg">JPEG (.jpg)</option>
+                        <option value="png">PNG (.png)</option>
+                        <option value="webp">WebP (.webp)</option>
+                        <option value="avif">AVIF (.avif)</option>
+                        <option value="bmp">BMP (.bmp)</option>
+                        <option value="ico">ICO (.ico)</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label>背景色 (透過用):</label>
+                    <select id="bgColor">
+                        <option value="transparent">透過のまま</option>
+                        <option value="#ffffff" selected>白</option>
+                        <option value="#000000">黒</option>
+                    </select>
+                </div>
+                <div class="control-group">
+                    <label>品質 / リサイズ:</label>
+                    <div style="display:flex; gap:10px;">
+                        <input type="number" id="imgQuality" value="85" min="1" max="100" placeholder="品質">
+                        <select id="resizeMode" style="width:120px;">
+                            <option value="original">変更なし</option>
+                            <option value="width">幅指定</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="control-group hidden" id="resizeWidthGroup">
+                    <label>幅 (px):</label>
+                    <input type="number" id="resizeWidth" value="1200" min="100">
+                </div>
+                <div class="control-group">
+                    <label>最小解像度 (削除フィルタ):</label>
+                    <input type="number" id="minResolution" value="0" min="0" placeholder="0で無効">
+                </div>
+            </div>
+
+            <!-- 音声・動画設定 -->
+            <div class="settings-box">
+                <span class="settings-title">🎵 音声 / 🎬 動画設定</span>
+                <div class="control-group">
+                    <label>出力形式:</label>
+                    <select id="audioFormat">
+                        <optgroup label="音声: 高速変換">
+                            <option value="mp3">MP3</option>
+                            <option value="wav">WAV</option>
+                            <option value="aiff">AIFF</option>
+                        </optgroup>
+                        <optgroup label="音声: 等速変換 (録音)">
+                            <option value="m4a">AAC / M4A</option>
+                            <option value="ogg">OGG</option>
+                        </optgroup>
+                        <optgroup label="動画: 等速変換 (録画)">
+                            <option value="webm">WebM (動画変換)</option>
+                        </optgroup>
+                    </select>
+                </div>
+                <div class="control-group" id="bitrateGroup">
+                    <label>ビットレート (MP3用):</label>
+                    <select id="audioBitrate">
+                        <option value="128" selected>128 kbps</option>
+                        <option value="192">192 kbps</option>
+                        <option value="320">320 kbps</option>
+                    </select>
+                </div>
+                <p style="font-size:0.8em; color:#666; margin-top:5px;">※動画変換(WebM)は再生時間と同じ時間がかかります。</p>
+            </div>
+
+            <!-- 保存設定 -->
+            <div class="settings-box">
+                <span class="settings-title">⚙️ 保存設定</span>
+                <div class="control-group">
+                    <label>保存モード:</label>
+                    <div class="radio-group">
+                        <label><input type="radio" name="dlMode" value="single" checked> 個別保存</label>
+                        <label><input type="radio" name="dlMode" value="zip"> ZIP保存</label>
+                    </div>
+                </div>
+                <div class="control-group hidden" id="zipNameGroup">
+                    <label>ZIPファイル名:</label>
+                    <input type="text" id="zipFileName" value="converted_files" placeholder="拡張子不要">
+                </div>
+                <div class="control-group" id="fileRuleGroup">
+                    <label>ファイル名ルール:</label>
+                    <div style="display:flex; gap:5px; align-items:center;">
+                        <input type="text" id="namePrefix" placeholder="接頭辞" style="width:30%;">
+                        <span style="font-size:0.8em;">+ [元名] +</span>
+                        <input type="text" id="nameSuffix" placeholder="接尾辞" style="width:30%;">
+                    </div>
+                </div>
+                <div class="control-group" id="delayGroup">
+                    <label>個別DL待機時間 (秒):</label>
+                    <input type="number" id="downloadDelay" value="0.5" step="0.1" min="0.1">
+                </div>
+            </div>
+        </div>
+
+        <div class="action-buttons">
+            <button id="clearButton" onclick="manualClear()" style="display:none;">全消去</button>
+            <button id="processButton" disabled>変換開始</button>
+        </div>
+        
+        <div id="status">待機中...</div>
+    </div>
+
+    <input type="file" id="fileInput" multiple accept="image/*, audio/*, video/*" class="hidden">
+    <input type="file" id="folderInput" webkitdirectory class="hidden">
+
+    <script>
+        const dropArea = document.getElementById('drop-area');
+        const fileInput = document.getElementById('fileInput');
+        const folderInput = document.getElementById('folderInput');
+        const statusDiv = document.getElementById('status');
+        const processButton = document.getElementById('processButton');
+        const clearButton = document.getElementById('clearButton');
+        const fileListArea = document.getElementById('file-list-area');
+        const fileListContent = document.getElementById('file-list-content');
+        const fileCountLabel = document.getElementById('file-count-label');
+        const liteModeBadge = document.getElementById('lite-mode-badge');
+        
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const loadingPercent = document.getElementById('loading-percent');
+        const loadingText = document.getElementById('loading-text');
+        const loadingSubtext = document.getElementById('loading-subtext');
+        const overlayProgressBar = document.getElementById('overlay-progress-bar');
+
+        const imgFormatSelect = document.getElementById('imgFormat');
+        const bgColorSelect = document.getElementById('bgColor');
+        const imgQualityInput = document.getElementById('imgQuality');
+        const resizeModeSelect = document.getElementById('resizeMode');
+        const resizeWidthGroup = document.getElementById('resizeWidthGroup');
+        const resizeWidthInput = document.getElementById('resizeWidth');
+        const minResolutionInput = document.getElementById('minResolution');
+        
+        const audioFormatSelect = document.getElementById('audioFormat');
+        const audioBitrateSelect = document.getElementById('audioBitrate');
+        
+        const namePrefixInput = document.getElementById('namePrefix');
+        const nameSuffixInput = document.getElementById('nameSuffix');
+        const downloadDelayInput = document.getElementById('downloadDelay');
+        const delayGroup = document.getElementById('delayGroup');
+        const zipNameGroup = document.getElementById('zipNameGroup');
+        const zipFileNameInput = document.getElementById('zipFileName');
+
+        let selectedFiles = [];
+
+        // UI Updates
+        const updateOverlay = (pct, mainTxt, subTxt) => {
+            if(pct !== null) {
+                loadingPercent.textContent = `${Math.round(pct)}%`;
+                overlayProgressBar.style.width = `${pct}%`;
+            }
+            if(mainTxt) loadingText.textContent = mainTxt;
+            if(subTxt) loadingSubtext.textContent = subTxt;
+        };
+
+        resizeModeSelect.addEventListener('change', () => {
+            if(resizeModeSelect.value === 'width') resizeWidthGroup.classList.remove('hidden');
+            else resizeWidthGroup.classList.add('hidden');
+        });
+
+        document.querySelectorAll('input[name="dlMode"]').forEach(radio => {
+            radio.addEventListener('change', (e) => {
+                if(e.target.value === 'zip') {
+                    delayGroup.classList.add('hidden');
+                    zipNameGroup.classList.remove('hidden');
+                } else {
+                    delayGroup.classList.remove('hidden');
+                    zipNameGroup.classList.add('hidden');
+                }
+            });
+        });
+
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(name => {
+            dropArea.addEventListener(name, (e) => { e.preventDefault(); e.stopPropagation(); }, false);
+        });
+        dropArea.addEventListener('dragenter', () => dropArea.classList.add('highlight'));
+        dropArea.addEventListener('dragover', () => dropArea.classList.add('highlight'));
+        dropArea.addEventListener('dragleave', () => dropArea.classList.remove('highlight'));
+        dropArea.addEventListener('drop', (e) => {
+            dropArea.classList.remove('highlight');
+            handleDropEvent(e);
+        });
+        
+        fileInput.addEventListener('change', (e) => { handleNewFiles(e.target.files); fileInput.value = ''; });
+        folderInput.addEventListener('change', (e) => { handleNewFiles(e.target.files); folderInput.value = ''; });
+        processButton.addEventListener('click', startProcessing);
+
+        // --- File Type Logic (Updated for Video) ---
+        function getFileType(file) {
+            if (!file || !file.name) return 'unknown';
+            const name = file.name.toLowerCase();
+            const type = file.type;
+            const imgExts = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.ico', '.avif', '.heic', '.tif', '.tiff', '.raw', '.cr2'];
+            const audioExts = ['.mp3', '.wav', '.ogg', '.m4a', '.flac', '.aac', '.wma', '.opus', '.aiff'];
+            const videoExts = ['.mp4', '.mov', '.webm', '.mkv', '.avi', '.wmv', '.flv'];
+            
+            if (type.startsWith('image/') || imgExts.some(e => name.endsWith(e))) return 'image';
+            if (type.startsWith('audio/') || audioExts.some(e => name.endsWith(e))) return 'audio';
+            if (type.startsWith('video/') || videoExts.some(e => name.endsWith(e))) return 'video';
+            return 'unknown';
+        }
+
+        // --- Drop & Folder Handling ---
+        async function handleDropEvent(e) {
+            e.preventDefault();
+            const items = e.dataTransfer.items;
+            const entries = [];
+
+            if (items) {
+                for (let i = 0; i < items.length; i++) {
+                    const entry = items[i].webkitGetAsEntry ? items[i].webkitGetAsEntry() : null;
+                    if (entry) entries.push(entry);
+                }
+            }
+
+            loadingOverlay.style.display = 'flex';
+            updateOverlay(null, "スキャン中...", "ファイル構造を確認しています...");
+            await new Promise(r => setTimeout(r, 50));
+
+            const files = [];
+            if (entries.length > 0) {
+                const queue = entries.map(entry => traverseFileTree(entry));
+                const results = await Promise.all(queue);
+                results.forEach(res => res.forEach(f => files.push(f)));
+            } else {
+                for (let i = 0; i < e.dataTransfer.files.length; i++) {
+                    files.push(e.dataTransfer.files[i]);
+                }
+            }
+
+            loadingOverlay.style.display = 'none';
+            handleNewFiles(files);
+        }
+
+        function traverseFileTree(item, path = "") {
+            return new Promise((resolve) => {
+                if (item.isFile) {
+                    item.file(file => resolve([file]));
+                } else if (item.isDirectory) {
+                    const dirReader = item.createReader();
+                    const entries = [];
+                    const readEntries = () => {
+                        dirReader.readEntries(async (results) => {
+                            if (results.length) {
+                                entries.push(...results);
+                                readEntries();
+                            } else {
+                                const promises = entries.map(entry => traverseFileTree(entry, path + item.name + "/"));
+                                const subResults = await Promise.all(promises);
+                                resolve(subResults.flat());
+                            }
+                        }, (err) => resolve([]));
+                    };
+                    readEntries();
+                } else {
+                    resolve([]);
+                }
+            });
+        }
+
+        function handleNewFiles(fileList) {
+            if (!fileList || fileList.length === 0) return;
+            const newFiles = Array.from(fileList).filter(f => {
+                if (f.name.startsWith('.') || f.name.toLowerCase() === 'thumbs.db') return false;
+                return getFileType(f) !== 'unknown';
+            });
+
+            if (newFiles.length === 0) {
+                log('警告: 対応ファイルが見つかりませんでした。', 'warn');
+                return;
+            }
+            
+            selectedFiles = [...selectedFiles, ...newFiles];
+            updateFileListUI();
+            log(`${newFiles.length}個のファイルを追加しました。`, 'info');
+        }
+
+        function updateFileListUI() {
+            fileListContent.innerHTML = '';
+            if (selectedFiles.length === 0) {
+                fileListArea.style.display = 'none';
+                processButton.disabled = true;
+                clearButton.style.display = 'none';
+                return;
+            }
+            fileListArea.style.display = 'block';
+            clearButton.style.display = 'inline-block';
+            processButton.disabled = false;
+            fileCountLabel.textContent = `待機中: ${selectedFiles.length}個`;
+
+            const isLiteMode = selectedFiles.length > 50;
+            if (isLiteMode) {
+                liteModeBadge.style.display = 'inline-block';
+                liteModeBadge.textContent = `⚡軽量モード (プレビューOFF)`;
+            } else {
+                liteModeBadge.style.display = 'none';
+            }
+
+            const fragment = document.createDocumentFragment();
+
+            selectedFiles.forEach((file, index) => {
+                const type = getFileType(file);
+                const size = (file.size / 1024).toFixed(1) + ' KB';
+                const div = document.createElement('div');
+                div.className = isLiteMode ? 'file-item lite-mode' : 'file-item';
+                
+                let previewHtml = '';
+                let extraHtml = '';
+
+                if (isLiteMode) {
+                    let icon = '📄';
+                    if (type === 'image') icon = '🖼️';
+                    if (type === 'audio') icon = '🎵';
+                    if (type === 'video') icon = '🎬';
+                    previewHtml = `<div class="preview-box" style="background:#eee; font-size:16px;">${icon}</div>`;
+                } else {
+                    const fileURL = URL.createObjectURL(file);
+                    if (type === 'image') {
+                        previewHtml = `<div class="preview-box"><img src="${fileURL}" class="preview-img" loading="lazy"></div>`;
+                    } else if (type === 'audio') {
+                        previewHtml = `<div class="preview-box"><span class="preview-icon">🎵</span></div>`;
+                        extraHtml = `<audio controls src="${fileURL}" class="mini-player"></audio>`;
+                    } else if (type === 'video') {
+                        previewHtml = `<div class="preview-box"><video src="${fileURL}" class="preview-video" muted></video></div>`;
+                        extraHtml = `<span style="font-size:0.8em; color:#007bff;">[動画]</span>`;
+                    } else {
+                        previewHtml = `<div class="preview-box"><span class="preview-icon">📄</span></div>`;
+                    }
+                }
+
+                div.innerHTML = `
+                    ${previewHtml}
+                    <div class="file-info">
+                        <span class="file-name" title="${file.name}">${file.name}</span>
+                        <div class="file-meta">${size}</div>
+                        ${extraHtml}
+                    </div>
+                    <span class="remove-btn" onclick="removeFile(${index})" title="削除">×</span>
+                `;
+                fragment.appendChild(div);
+            });
+
+            fileListContent.appendChild(fragment);
+        }
+
+        window.removeFile = function(index) { selectedFiles.splice(index, 1); updateFileListUI(); };
+        window.manualClear = function() { selectedFiles = []; updateFileListUI(); statusDiv.innerHTML = ''; };
+
+        // --- Main Process ---
+        async function startProcessing() {
+            if (selectedFiles.length === 0) return;
+            
+            loadingOverlay.style.display = 'flex';
+            updateOverlay(0, "準備中...", "");
+            
+            const startTime = performance.now();
+            const dlMode = document.querySelector('input[name="dlMode"]:checked').value;
+            const isZip = (dlMode === 'zip');
+
+            let workList = [...selectedFiles];
+            const images = workList.filter(f => getFileType(f) === 'image');
+
+            if (images.length > 0 && parseInt(minResolutionInput.value) > 0) {
+                updateOverlay(null, "フィルタ実行中...", "");
+                await new Promise(r => setTimeout(r, 50));
+                const passed = await preProcessImages(images);
+                const passedSet = new Set(passed);
+                workList = workList.filter(f => getFileType(f) !== 'image' || passedSet.has(f));
+            }
+
+            if (workList.length === 0) {
+                log('処理対象がありません。', 'error');
+                loadingOverlay.style.display = 'none';
+                return;
+            }
+
+            let success = 0, fail = 0;
+            const delay = parseFloat(downloadDelayInput.value) * 1000;
+            const zip = isZip ? new JSZip() : null;
+            const total = workList.length;
+
+            for (let i = 0; i < total; i++) {
+                const file = workList[i];
+                const type = getFileType(file);
+                
+                updateOverlay(0, `処理中 (${i+1}/${total})`, file.name);
+                await new Promise(r => setTimeout(r, 20));
+
+                const progressCallback = (p) => { updateOverlay(p, null, null); };
+
+                try {
+                    log(`[${i+1}/${total}] ${file.name} 処理中...`, 'info');
+                    
+                    let blob, ext;
+                    if (type === 'image') {
+                        updateOverlay(50, null, null);
+                        await new Promise(r => setTimeout(r, 20)); 
+                        
+                        const fmt = imgFormatSelect.value;
+                        blob = await convertImage(file, fmt);
+                        if (fmt === 'jpeg') ext = 'jpg';
+                        else if (fmt === 'ico') ext = 'ico';
+                        else ext = fmt;
+                        
+                        updateOverlay(100, null, null);
+                    } else if (type === 'audio') {
+                        const fmt = audioFormatSelect.value;
+                        if(fmt === 'webm') {
+                            throw new Error("音声設定でWebM(動画)は選択できません。動画変換モード(WebM)を使用してください。");
+                        }
+                        blob = await convertAudio(file, fmt, progressCallback);
+                        ext = fmt;
+                    } else if (type === 'video') {
+                        // Video can be treated as Audio source OR Video source
+                        const fmt = audioFormatSelect.value;
+                        if (fmt === 'webm') {
+                            // Video -> Video (WebM)
+                            blob = await convertVideoToWebM(file, progressCallback);
+                            ext = 'webm';
+                        } else {
+                            // Video -> Audio (Extract)
+                            blob = await convertAudio(file, fmt, progressCallback);
+                            ext = fmt;
+                        }
+                    }
+
+                    const originalName = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
+                    const prefix = namePrefixInput.value;
+                    const suffix = nameSuffixInput.value;
+                    const newName = `${prefix}${originalName}${suffix}.${ext}`;
+
+                    if (isZip) {
+                        zip.file(newName, blob);
+                        log(`📦 ZIPに追加: ${newName}`, 'success');
+                    } else {
+                        downloadBlob(blob, newName);
+                        log(`✅ 保存: ${newName}`, 'success');
+                        await new Promise(r => setTimeout(r, delay));
+                    }
+                    success++;
+
+                } catch (e) {
+                    console.error(e);
+                    log(`❌ ${file.name}: ${e.message}`, 'error');
+                    fail++;
+                }
+            }
+
+            if (isZip && success > 0) {
+                updateOverlay(100, "ZIP生成中...", "しばらくお待ちください");
+                await new Promise(r => setTimeout(r, 50));
+                try {
+                    const content = await zip.generateAsync({type:"blob"}, (meta) => {
+                         updateOverlay(meta.percent, "ZIP圧縮中...", meta.currentFile);
+                    });
+                    
+                    let zipName = zipFileNameInput.value.trim();
+                    if (!zipName) zipName = "converted_files";
+                    zipName = zipName.replace(/\.zip$/i, "") + ".zip";
+                    
+                    downloadBlob(content, zipName);
+                    log(`🎉 ZIPダウンロード完了！ (${zipName})`, 'success');
+                } catch(e) { log('ZIP生成失敗: ' + e.message, 'error'); }
+            }
+
+            const endTime = performance.now();
+            const duration = ((endTime - startTime) / 1000).toFixed(2);
+            log(`🏁 全処理完了！ (所要時間: ${duration}秒)`, 'log-time');
+            log(`成功: ${success} / 失敗: ${fail}`);
+            
+            selectedFiles = [];
+            updateFileListUI();
+            loadingOverlay.style.display = 'none';
+        }
+
+        // --- Image Logic ---
+        async function preProcessImages(files) {
+            const min = parseInt(minResolutionInput.value);
+            const passed = [];
+            for (const f of files) {
+                try {
+                    const p = await getImagePixels(f);
+                    if(p >= min) passed.push(f);
+                } catch { passed.push(f); }
+            }
+            return passed;
+        }
+        function getImagePixels(file) {
+            return new Promise((res, rej) => {
+                const i = new Image(); const u = URL.createObjectURL(file);
+                i.onload = () => { res(i.width*i.height); URL.revokeObjectURL(u); };
+                i.onerror = () => { URL.revokeObjectURL(u); rej(); };
+                i.src = u;
+            });
+        }
+        function convertImage(file, format) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        let w = img.width, h = img.height;
+                        const rMode = resizeModeSelect.value;
+                        const rWidth = parseInt(resizeWidthInput.value);
+                        if(rMode === 'width' && rWidth > 0) { w = rWidth; h = img.height * (rWidth / img.width); }
+                        canvas.width = w; canvas.height = h;
+                        const ctx = canvas.getContext('2d');
+                        const bgColor = bgColorSelect.value;
+                        if (bgColor !== 'transparent') { ctx.fillStyle = bgColor; ctx.fillRect(0, 0, w, h); }
+                        ctx.drawImage(img, 0, 0, w, h);
+                        let mime = 'image/jpeg';
+                        if(format==='webp') mime='image/webp'; else if(format==='png') mime='image/png';
+                        else if(format==='avif') mime='image/avif'; else if(format==='bmp') mime='image/bmp';
+                        else if(format==='ico') mime='image/x-icon';
+                        const quality = parseInt(imgQualityInput.value) / 100;
+                        canvas.toBlob(b => b ? resolve(b) : reject(new Error('Canvas Err')), mime, quality);
+                    };
+                    img.src = e.target.result;
+                };
+                reader.readAsDataURL(file);
+            });
+        }
+
+        // --- Audio Logic ---
+        async function convertAudio(file, format, onProgress) {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const ab = await file.arrayBuffer();
+            const audioBuf = await ctx.decodeAudioData(ab);
+            const bitrate = parseInt(audioBitrateSelect.value);
+            
+            if(format === 'wav') return bufferToWave(audioBuf, audioBuf.length);
+            if(format === 'aiff') return bufferToAiff(audioBuf, audioBuf.length);
+            if(format === 'mp3') return await bufferToMp3(audioBuf, bitrate, onProgress);
+            if(['m4a','webm','ogg'].includes(format)) return await recordAudio(audioBuf, format, onProgress);
+            throw new Error('Format Error');
+        }
+
+        // --- Video Logic (New!) ---
+        function convertVideoToWebM(file, onProgress) {
+            return new Promise((resolve, reject) => {
+                const video = document.createElement('video');
+                video.src = URL.createObjectURL(file);
+                video.muted = false; // We want audio
+                // video.style.display = 'none'; // Keep hidden
+                // Append to body just in case (needed for some browsers to play)
+                // document.body.appendChild(video); 
+
+                video.onloadedmetadata = () => {
+                    const stream = video.captureStream();
+                    // Try to use a good codec if available
+                    let mimeType = 'video/webm;codecs=vp9,opus';
+                    if (!MediaRecorder.isTypeSupported(mimeType)) {
+                        mimeType = 'video/webm;codecs=vp8,opus';
+                        if (!MediaRecorder.isTypeSupported(mimeType)) {
+                            mimeType = 'video/webm';
+                        }
+                    }
+
+                    const recorder = new MediaRecorder(stream, { mimeType });
+                    const chunks = [];
+
+                    recorder.ondataavailable = e => {
+                        if (e.data.size > 0) chunks.push(e.data);
+                    };
+
+                    recorder.onstop = () => {
+                        const blob = new Blob(chunks, { type: mimeType });
+                        resolve(blob);
+                        URL.revokeObjectURL(video.src);
+                        // video.remove();
+                    };
+
+                    // Progress simulation based on duration
+                    const duration = video.duration;
+                    const startTime = Date.now();
+                    const progressTimer = setInterval(() => {
+                        const elapsed = (Date.now() - startTime) / 1000;
+                        let p = (elapsed / duration) * 100;
+                        if (p > 99) p = 99;
+                        if (onProgress) onProgress(p);
+                    }, 250);
+
+                    video.onended = () => {
+                        clearInterval(progressTimer);
+                        if (onProgress) onProgress(100);
+                        recorder.stop();
+                    };
+
+                    recorder.start();
+                    video.play().catch(e => reject(new Error("Video playback failed (User interaction needed?)")));
+                };
+                
+                video.onerror = () => reject(new Error("Video load error"));
+            });
+        }
+
+        // --- PCM Encoders ---
+        function bufferToWave(ab, len) { return encodePCM(ab, len, false); }
+        function bufferToAiff(ab, len) { return encodePCM(ab, len, true); }
+        function encodePCM(ab, len, isAiff) {
+            let n = ab.numberOfChannels, l = len*n*2 + (isAiff?54:44), b = new ArrayBuffer(l), v = new DataView(b), p = 0;
+            const setS = (s) => { for(let i=0;i<s.length;i++) v.setUint8(p++,s.charCodeAt(i)); };
+            const setU32 = (d) => { v.setUint32(p,d,!isAiff); p+=4; };
+            const setU16 = (d) => { v.setUint16(p,d,!isAiff); p+=2; };
+            if(isAiff) { setS("FORM"); setU32(l-8); setS("AIFF"); setS("COMM"); setU32(18); setU16(n); setU32(len); setU16(16); setS("NONE"); setS("NONE"); }
+            else { setS("RIFF"); setU32(l-8); setS("WAVE"); setS("fmt "); setU32(16); setU16(1); setU16(n); setU32(ab.sampleRate); setU32(ab.sampleRate*2*n); setU16(n*2); setU16(16); setS("data"); setU32(l-p-4); }
+            let channels=[]; for(let i=0;i<n;i++) channels.push(ab.getChannelData(i));
+            let pos=0; let offset = isAiff ? 54 : 44;
+            while(pos < len && offset < l) {
+                for(let i=0; i<n; i++) {
+                    let s = Math.max(-1, Math.min(1, channels[i][pos]));
+                    s = (s < 0 ? s * 0x8000 : s * 0x7FFF) | 0;
+                    v.setInt16(offset, s, !isAiff); offset+=2;
+                }
+                pos++;
+            }
+            return new Blob([b], {type: isAiff ? "audio/aiff" : "audio/wav"});
+        }
+
+        async function bufferToMp3(buf, bitrate, onProgress) {
+            const ch = buf.numberOfChannels, sr = buf.sampleRate;
+            const enc = new lamejs.Mp3Encoder(ch, sr, bitrate);
+            const data = [], left = buf.getChannelData(0), right = ch>1?buf.getChannelData(1):left;
+            const blk = 1152;
+            const totalSamples = left.length;
+
+            for(let i=0; i<totalSamples; i+=blk) {
+                if (i % (blk * 50) === 0) {
+                    if (onProgress) onProgress((i / totalSamples) * 100);
+                    await new Promise(r => setTimeout(r, 0));
+                }
+                const l = left.subarray(i, i+blk), r = right.subarray(i, i+blk);
+                const l16 = new Int16Array(l.length), r16 = new Int16Array(r.length);
+                for(let j=0; j<l.length; j++) { l16[j] = l[j]<0?l[j]*0x8000:l[j]*0x7FFF; r16[j] = r[j]<0?r[j]*0x8000:r[j]*0x7FFF; }
+                const mb = (ch===1)?enc.encodeBuffer(l16):enc.encodeBuffer(l16,r16);
+                if(mb.length>0) data.push(mb);
+            }
+            const mb = enc.flush();
+            if(mb.length>0) data.push(mb);
+            if (onProgress) onProgress(100);
+            return new Blob(data, {type:'audio/mp3'});
+        }
+
+        function recordAudio(buf, fmt, onProgress) {
+            return new Promise((res, rej) => {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                let mime;
+                if(fmt==='m4a') mime = MediaRecorder.isTypeSupported('audio/mp4')?'audio/mp4':'audio/aac';
+                if(fmt==='webm') mime = 'audio/webm;codecs=opus';
+                if(fmt==='ogg') mime = 'audio/ogg;codecs=opus';
+                if(!mime || !MediaRecorder.isTypeSupported(mime)) return rej(new Error('Browser not supported'));
+                const dest = ctx.createMediaStreamDestination();
+                const rec = new MediaRecorder(dest.stream, {mimeType: mime});
+                const chunks = [];
+                rec.ondataavailable = e => chunks.push(e.data);
+                rec.onstop = () => { 
+                    if(onProgress) onProgress(100);
+                    res(new Blob(chunks, {type:mime})); ctx.close(); 
+                };
+                const src = ctx.createBufferSource(); src.buffer = buf; src.connect(dest);
+                const duration = buf.duration;
+                const startTime = Date.now();
+                const progressTimer = setInterval(() => {
+                    const elapsed = (Date.now() - startTime) / 1000;
+                    let p = (elapsed / duration) * 100;
+                    if(p > 99) p = 99;
+                    if(onProgress) onProgress(p);
+                }, 100);
+                rec.start(); src.start(0); src.onended = () => {
+                    clearInterval(progressTimer);
+                    rec.stop();
+                };
+            });
+        }
+
+        function log(m, t='') {
+            const d = document.createElement('div'); d.textContent = m;
+            if(t==='success') d.className='log-success'; if(t==='error') d.className='log-error';
+            if(t==='warn') d.className='log-warn'; if(t==='info') d.className='log-info';
+            if(t==='log-time') d.className='log-time';
+            statusDiv.appendChild(d); statusDiv.scrollTop = statusDiv.scrollHeight;
+        }
+        function downloadBlob(b, n) {
+            const u = URL.createObjectURL(b); const a = document.createElement('a');
+            a.style.display = 'none'; a.href = u; a.download = n;
+            document.body.appendChild(a); a.click();
+            setTimeout(() => { URL.revokeObjectURL(u); a.remove(); }, 100);
+        }
+    </script>
+</body>
+</html>
