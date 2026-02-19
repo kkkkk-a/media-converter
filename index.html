@@ -2,809 +2,1015 @@
 <html lang="ja">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>メディアコンバーター</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ultimate Media Workstation (Optimized)</title>
     <link rel="icon" type="image/webp" href="favicon.webp">
+    <!-- Libraries -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
+
     <style>
-        body { font-family: 'Segoe UI', sans-serif; padding: 20px; text-align: center; background: #f4f7f9; color: #333; }
-        #main-container { max-width: 950px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 6px 20px rgba(0,0,0,0.1); position: relative; z-index: 1; }
+        /* --- Base & Theme --- */
+        :root { --bg-dark: #0f172a; --bg-panel: #1e293b; --accent: #3b82f6; }
+        body { background-color: var(--bg-dark); color: #e2e8f0; font-family: 'Segoe UI', sans-serif; overflow: hidden; user-select: none; }
         
-        #drop-area { 
-            border: 3px dashed #aaa; border-radius: 10px; padding: 40px 20px; margin: 20px 0; 
-            background: #fff; transition: .3s; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 15px;
-        }
-        #drop-area.highlight { background: #eef; border-color: #007bff; }
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: var(--bg-dark); }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+        /* UI Elements */
+        .selected-item { background-color: #172554 !important; border-color: #3b82f6 !important; box-shadow: 0 0 0 1px #3b82f6 inset; }
+        #virtualContainer { position: relative; width: 100%; }
+        .virtual-item { position: absolute; top: 0; left: 0; transition: transform 0.1s; will-change: transform; }
         
-        .select-btn-group { display: flex; gap: 15px; flex-wrap: wrap; justify-content: center; }
-        .select-btn {
-            padding: 10px 20px; font-size: 15px; border: none; border-radius: 25px; cursor: pointer;
-            transition: .2s; font-weight: bold; display: flex; align-items: center; gap: 8px; color: white;
-        }
-        .btn-file { background: #6c757d; } .btn-file:hover { background: #5a6268; }
-        .btn-folder { background: #17a2b8; } .btn-folder:hover { background: #138496; }
+        /* Mobile Drawer */
+        .mobile-drawer { transform: translateY(100%); transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
+        .mobile-drawer.active { transform: translateY(0); }
 
-        #file-list-area { margin: 20px 0; border: 1px solid #ddd; border-radius: 8px; max-height: 400px; overflow-y: auto; background: #fff; display: none; }
-        .file-list-header { background: #eee; padding: 8px 15px; font-weight: bold; font-size: 0.9em; border-bottom: 1px solid #ddd; display: flex; justify-content: space-between; }
-        .file-item { display: flex; align-items: center; padding: 10px 15px; border-bottom: 1px solid #f0f0f0; gap: 15px; }
-        .file-item.lite-mode { padding: 6px 15px; }
-        
-        .preview-box { width: 60px; height: 60px; flex-shrink: 0; background: #e9ecef; border-radius: 6px; overflow: hidden; display: flex; align-items: center; justify-content: center; border: 1px solid #ddd; position: relative; }
-        .file-item.lite-mode .preview-box { width: 32px; height: 32px; font-size: 16px; }
-        .preview-img { width: 100%; height: 100%; object-fit: cover; }
-        .preview-video { width: 100%; height: 100%; object-fit: cover; }
-        .preview-icon { font-size: 24px; }
-        .mini-player { width: 100%; height: 30px; margin-top: 5px; max-width: 300px; }
+        /* Theater Mode */
+        #theaterMode:fullscreen { background: black; display: flex; align-items: center; justify-content: center; }
 
-        .file-info { flex-grow: 1; overflow: hidden; text-align: left; }
-        .file-name { font-weight: bold; font-size: 0.95em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
-        .file-meta { font-size: 0.8em; color: #666; margin-top: 2px; }
-        .remove-btn { color: #dc3545; cursor: pointer; font-size: 1.5em; padding: 0 10px; border-radius: 4px; }
-        .remove-btn:hover { background: #ffebeb; }
-
-        .settings-container { display: flex; flex-wrap: wrap; gap: 20px; justify-content: center; margin-bottom: 25px; }
-        .settings-box { flex: 1; min-width: 300px; border: 1px solid #e0e0e0; border-radius: 8px; background: #fafafa; padding: 15px; text-align: left; }
-        .settings-title { font-weight: bold; margin-bottom: 15px; display: block; border-bottom: 2px solid #ddd; padding-bottom: 5px; text-align: center; }
-        .control-group { margin-bottom: 12px; }
-        .control-group label { font-size: 0.9em; font-weight: 600; display: block; margin-bottom: 5px; }
-
-        #loading-overlay {
-            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
-            background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(5px);
-            z-index: 9999; display: none; flex-direction: column;
-            align-items: center; justify-content: center;
-        }
-        .spinner {
-            width: 70px; height: 70px; border: 8px solid #e0e0e0; border-top: 8px solid #007bff;
-            border-radius: 50%; animation: spin 1s linear infinite; margin-bottom: 20px;
-        }
+        /* Breadcrumbs & Text */
+        .breadcrumb-item:not(:last-child)::after { content: '/'; margin: 0 6px; color: #475569; }
+        .loader { border: 2px solid #3b82f6; border-top: 2px solid transparent; border-radius: 50%; width: 16px; height: 16px; animation: spin 1s linear infinite; }
         @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
-        #loading-percent { font-size: 2.5rem; font-weight: bold; color: #333; margin-bottom: 5px; font-variant-numeric: tabular-nums; }
-        #loading-text { font-size: 1.2rem; color: #555; margin-bottom: 5px; font-weight: bold; }
-        #loading-subtext { color: #888; font-size: 0.9rem; }
-        #overlay-progress-bg { width: 300px; height: 10px; background: #ddd; border-radius: 5px; overflow: hidden; margin-top: 10px; }
-        #overlay-progress-bar { width: 0%; height: 100%; background: #007bff; transition: width 0.1s linear; }
 
-        .action-buttons { display: flex; gap: 10px; justify-content: center; margin-top: 20px; }
-        button { padding: 15px 30px; font-size: 18px; border: none; border-radius: 30px; cursor: pointer; transition: .3s; font-weight: bold; }
-        #processButton { background: #007bff; color: white; flex: 2; max-width: 400px; }
-        #processButton:disabled { background: #ccc; cursor: not-allowed; }
-        #clearButton { background: #6c757d; color: white; flex: 1; max-width: 150px; font-size: 16px; }
+        /* Converter Modal */
+        .modal-overlay { background: rgba(0, 0, 0, 0.85); backdrop-filter: blur(4px); }
+        .settings-group { background: #1e293b; border: 1px solid #334155; border-radius: 0.5rem; padding: 1rem; margin-bottom: 1rem; }
+        .settings-label { display: block; font-size: 0.85rem; color: #94a3b8; margin-bottom: 0.5rem; font-weight: 600; }
+        input[type="text"], input[type="number"], select { background: #0f172a; border: 1px solid #334155; color: white; padding: 0.5rem; border-radius: 0.25rem; width: 100%; font-size: 0.9rem; }
+        input:focus, select:focus { outline: none; border-color: #3b82f6; }
 
-        #status { margin-top: 20px; padding: 15px; background: #f8f9fa; border: 1px solid #e9ecef; border-radius: 6px; min-height: 80px; text-align: left; font-family: monospace; max-height: 250px; overflow-y: auto; }
-        .log-success { color: green; } .log-error { color: red; } .log-info { color: blue; } .log-time { color: #6610f2; font-weight: bold; }
-        .hidden { display: none; }
-        input, select { padding: 8px; border-radius: 4px; border: 1px solid #ccc; width: 100%; box-sizing: border-box; }
-        .radio-group label { margin-right: 15px; cursor: pointer; font-weight: normal; }
+        /* Progress Bar */
+        .progress-track { width: 100%; height: 8px; background: #334155; border-radius: 4px; overflow: hidden; }
+        .progress-fill { height: 100%; background: #3b82f6; width: 0%; transition: width 0.2s; }
     </style>
 </head>
-<body>
+<body class="h-screen flex flex-col text-sm">
 
-    <div id="loading-overlay">
-        <div class="spinner"></div>
-        <div id="loading-percent">0%</div>
-        <div id="overlay-progress-bg"><div id="overlay-progress-bar"></div></div>
-        <div id="loading-text">準備中...</div>
-        <div id="loading-subtext"></div>
-    </div>
+    <!-- Header Area -->
+    <header class="bg-gray-900 border-b border-gray-800 flex flex-col shrink-0 z-30 shadow-md">
+        <!-- Top Toolbar -->
+        <div class="h-14 flex items-center justify-between px-3 gap-2 sm:gap-4">
+            <!-- Left: Nav -->
+            <div class="flex items-center gap-2 overflow-hidden flex-1">
+                <button id="btnOpen" class="bg-blue-600 hover:bg-blue-500 text-white px-3 py-1.5 rounded font-bold shadow transition flex items-center gap-2 whitespace-nowrap shrink-0">
+                    <i class="fa-solid fa-folder-open"></i> <span class="hidden sm:inline">開く</span>
+                </button>
+                
+                <div id="historyGroup" class="hidden flex items-center bg-gray-800 rounded border border-gray-700 shrink-0">
+                    <button id="btnRecent" class="px-3 py-1.5 hover:bg-gray-700 text-gray-300 transition border-r border-gray-700 flex items-center gap-2">
+                        <i class="fa-solid fa-clock-rotate-left"></i> <span class="hidden sm:inline">前回</span>
+                    </button>
+                    <button id="btnClearHistory" class="px-2 py-1.5 hover:bg-red-900/50 hover:text-red-400 text-gray-500 transition" title="履歴削除">
+                        <i class="fa-solid fa-trash-can"></i>
+                    </button>
+                </div>
 
-    <div id="main-container">
-        
-        <div id="drop-area">
-            <div class="drop-message">ここにファイルをドロップ</div>
-            <div style="font-size:0.9em; color:#aaa; margin:10px 0; pointer-events:none;">または</div>
-            <div class="select-btn-group">
-                <button class="select-btn btn-file" onclick="document.getElementById('fileInput').click()">📄 ファイルを選択</button>
-                <button class="select-btn btn-folder" onclick="document.getElementById('folderInput').click()">📂 フォルダを選択</button>
+                <nav id="breadcrumbs" class="flex items-center overflow-x-auto whitespace-nowrap px-2 scrollbar-hide text-gray-400 mask-image-right"></nav>
+            </div>
+
+            <!-- Right: Tools -->
+            <div class="flex items-center gap-2 shrink-0">
+                <div id="globalStatus" class="hidden text-xs text-blue-400 flex items-center gap-2"><div class="loader"></div> <span id="statusText" class="hidden sm:inline">Loading...</span></div>
+
+                <div class="relative hidden md:block group">
+                    <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 z-10 pointer-events-none"></i>
+                    <input type="text" id="searchInput" placeholder="検索..." 
+                        class="bg-gray-800 border border-gray-700 rounded-full pl-10 pr-4 py-1.5 w-32 focus:w-48 transition-all focus:border-blue-500 outline-none text-sm">
+                </div>
+
+                <div class="relative">
+                    <select id="sortSelect" class="bg-gray-800 border border-gray-700 rounded text-gray-300 py-1 pl-2 pr-6 outline-none appearance-none cursor-pointer hover:bg-gray-700">
+                        <option value="name_asc">名前 (A-Z)</option>
+                        <option value="name_desc">名前 (Z-A)</option>
+                        <option value="date_desc">日付 (新→古)</option>
+                        <option value="date_asc">日付 (古→新)</option>
+                        <option value="size_desc">サイズ (大→小)</option>
+                    </select>
+                    <i class="fa-solid fa-sort absolute right-2 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none"></i>
+                </div>
+                
+                <div class="flex bg-gray-800 rounded border border-gray-700">
+                    <button id="viewGrid" class="p-1.5 w-8 text-blue-400 bg-gray-700 rounded-l"><i class="fa-solid fa-border-all"></i></button>
+                    <button id="viewList" class="p-1.5 w-8 text-gray-400 hover:text-white rounded-r"><i class="fa-solid fa-list"></i></button>
+                </div>
+                <button id="btnFavFilter" class="p-1.5 w-8 text-gray-400 hover:text-yellow-400 transition rounded border border-transparent hover:border-gray-700"><i class="fa-solid fa-star"></i></button>
             </div>
         </div>
 
-        <div id="file-list-area">
-            <div class="file-list-header">
-                <span id="file-count-label">待機中のファイル: 0</span>
-                <span id="lite-mode-badge" style="display:none; background:#ffc107; padding:2px 6px; border-radius:4px; font-size:0.8em;">⚡軽量モード</span>
-                <span style="font-size:0.8em; color:#666;">×で削除</span>
+        <!-- Action Bar -->
+        <div id="actionBar" class="h-0 overflow-hidden bg-blue-900/20 transition-all duration-200 flex items-center justify-between px-4 border-b border-blue-500/30">
+            <span id="selectionCount" class="font-bold text-blue-200"></span>
+            <div class="flex gap-4 py-1">
+                <button onclick="actions.openConverter()" class="text-white hover:text-blue-300 font-bold flex items-center gap-1 bg-blue-600/50 px-3 py-0.5 rounded border border-blue-500/50 hover:bg-blue-600"><i class="fa-solid fa-right-left"></i> 変換</button>
+                <button onclick="actions.toggleFav()" class="text-yellow-200 hover:text-yellow-400"><i class="fa-solid fa-star"></i> Fav</button>
+                <button onclick="actions.rename()" class="text-green-200 hover:text-green-400"><i class="fa-solid fa-pen"></i> Rename</button>
+                <button onclick="actions.delete()" class="text-red-200 hover:text-red-400"><i class="fa-solid fa-trash"></i> Delete</button>
             </div>
-            <div id="file-list-content"></div>
         </div>
+    </header>
 
-        <div class="settings-container">
-            <!-- 画像設定 -->
-            <div class="settings-box">
-                <span class="settings-title">🖼️ 画像設定</span>
-                <div class="control-group">
-                    <label>出力形式:</label>
-                    <select id="imgFormat">
-                        <option value="jpeg">JPEG (.jpg)</option>
-                        <option value="png">PNG (.png)</option>
-                        <option value="webp">WebP (.webp)</option>
-                        <option value="avif">AVIF (.avif)</option>
-                        <option value="bmp">BMP (.bmp)</option>
-                        <option value="ico">ICO (.ico)</option>
-                    </select>
-                </div>
-                <div class="control-group">
-                    <label>背景色 (透過用):</label>
-                    <select id="bgColor">
-                        <option value="transparent">透過のまま</option>
-                        <option value="#ffffff" selected>白</option>
-                        <option value="#000000">黒</option>
-                    </select>
-                </div>
-                <div class="control-group">
-                    <label>品質 / リサイズ:</label>
-                    <div style="display:flex; gap:10px;">
-                        <input type="number" id="imgQuality" value="85" min="1" max="100" placeholder="品質">
-                        <select id="resizeMode" style="width:120px;">
-                            <option value="original">変更なし</option>
-                            <option value="width">幅指定</option>
+    <!-- Main Layout -->
+    <div class="flex flex-1 overflow-hidden relative">
+        <!-- Sidebar (File List) -->
+        <main id="scroller" class="flex-1 overflow-y-auto outline-none relative bg-gray-950 focus:ring-0" tabindex="0">
+            <div id="virtualContainer"></div>
+            <div id="emptyState" class="absolute inset-0 flex flex-col items-center justify-center text-gray-600 pointer-events-none">
+                <i class="fa-solid fa-folder-open text-6xl mb-4 opacity-20"></i>
+                <p>フォルダを選択してください</p>
+            </div>
+        </main>
+
+        <!-- PC Preview -->
+        <aside class="hidden md:flex w-80 lg:w-96 bg-gray-900 border-l border-gray-800 flex-col shadow-xl z-20 shrink-0">
+            <div id="pcPreview" class="flex-1 bg-black flex items-center justify-center relative overflow-hidden group">
+                <span class="text-gray-600">No Preview</span>
+            </div>
+            <div class="p-4 border-t border-gray-800 h-48 overflow-y-auto text-xs bg-gray-900 space-y-2">
+                <div class="font-bold text-base text-gray-200 truncate mb-2 select-all" id="metaName">-</div>
+                <div class="grid grid-cols-[50px_1fr] gap-y-1 text-gray-500">
+                    <div>Type</div><div id="metaType" class="text-gray-300">-</div>
+                    <div>Size</div><div id="metaSize" class="text-gray-300">-</div>
+                    <div>Date</div><div id="metaDate" class="text-gray-300">-</div>
+                    <div>Speed</div>
+                    <div>
+                        <select id="playSpeed" class="bg-gray-800 border border-gray-700 rounded px-1 py-0.5 text-xs text-white" onchange="actions.changeSpeed(this.value)">
+                            <option value="0.5">0.5x</option>
+                            <option value="1.0" selected>1.0x (標準)</option>
+                            <option value="1.25">1.25x</option>
+                            <option value="1.5">1.5x</option>
+                            <option value="2.0">2.0x</option>
                         </select>
                     </div>
                 </div>
-                <div class="control-group hidden" id="resizeWidthGroup">
-                    <label>幅 (px):</label>
-                    <input type="number" id="resizeWidth" value="1200" min="100">
-                </div>
-                <div class="control-group">
-                    <label>最小解像度 (削除フィルタ):</label>
-                    <input type="number" id="minResolution" value="0" min="0" placeholder="0で無効">
-                </div>
-            </div>
-
-            <!-- 音声・動画設定 -->
-            <div class="settings-box">
-                <span class="settings-title">🎵 音声 / 🎬 動画設定</span>
-                <div class="control-group">
-                    <label>出力形式:</label>
-                    <select id="audioFormat">
-                        <optgroup label="音声: 高速変換">
-                            <option value="mp3">MP3</option>
-                            <option value="wav">WAV</option>
-                            <option value="aiff">AIFF</option>
-                        </optgroup>
-                        <optgroup label="音声: 等速変換 (録音)">
-                            <option value="m4a">AAC / M4A</option>
-                            <option value="ogg">OGG</option>
-                        </optgroup>
-                        <optgroup label="動画: 等速変換 (録画)">
-                            <option value="webm">WebM (動画変換)</option>
-                        </optgroup>
-                    </select>
-                </div>
-                <div class="control-group" id="bitrateGroup">
-                    <label>ビットレート (MP3用):</label>
-                    <select id="audioBitrate">
-                        <option value="128" selected>128 kbps</option>
-                        <option value="192">192 kbps</option>
-                        <option value="320">320 kbps</option>
-                    </select>
-                </div>
-                <p style="font-size:0.8em; color:#666; margin-top:5px;">※動画変換(WebM)は再生時間と同じ時間がかかります。</p>
-            </div>
-
-            <!-- 保存設定 -->
-            <div class="settings-box">
-                <span class="settings-title">⚙️ 保存設定</span>
-                <div class="control-group">
-                    <label>保存モード:</label>
-                    <div class="radio-group">
-                        <label><input type="radio" name="dlMode" value="single" checked> 個別保存</label>
-                        <label><input type="radio" name="dlMode" value="zip"> ZIP保存</label>
-                    </div>
-                </div>
-                <div class="control-group hidden" id="zipNameGroup">
-                    <label>ZIPファイル名:</label>
-                    <input type="text" id="zipFileName" value="converted_files" placeholder="拡張子不要">
-                </div>
-                <div class="control-group" id="fileRuleGroup">
-                    <label>ファイル名ルール:</label>
-                    <div style="display:flex; gap:5px; align-items:center;">
-                        <input type="text" id="namePrefix" placeholder="接頭辞" style="width:30%;">
-                        <span style="font-size:0.8em;">+ [元名] +</span>
-                        <input type="text" id="nameSuffix" placeholder="接尾辞" style="width:30%;">
-                    </div>
-                </div>
-                <div class="control-group" id="delayGroup">
-                    <label>個別DL待機時間 (秒):</label>
-                    <input type="number" id="downloadDelay" value="0.5" step="0.1" min="0.1">
+                
+                <div class="pt-2 flex justify-between items-center">
+                    <label class="flex items-center gap-2 text-gray-400 cursor-pointer">
+                        <input type="checkbox" id="autoNext" checked class="rounded bg-gray-800 border-gray-700 text-blue-500 focus:ring-0">
+                        <span>連続再生</span>
+                    </label>
+                    <button onclick="actions.toggleTheater()" class="text-gray-400 hover:text-white p-2"><i class="fa-solid fa-expand fa-lg"></i></button>
                 </div>
             </div>
-        </div>
-
-        <div class="action-buttons">
-            <button id="clearButton" onclick="manualClear()" style="display:none;">全消去</button>
-            <button id="processButton" disabled>変換開始</button>
-        </div>
-        
-        <div id="status">待機中...</div>
+        </aside>
     </div>
 
-    <input type="file" id="fileInput" multiple accept="image/*, audio/*, video/*" class="hidden">
-    <input type="file" id="folderInput" webkitdirectory class="hidden">
+    <!-- Mobile Drawer -->
+    <div id="mobileDrawer" class="mobile-drawer fixed inset-0 z-50 bg-black flex flex-col md:hidden">
+        <div class="h-12 flex items-center justify-between px-4 bg-gray-900 border-b border-gray-800 shrink-0">
+            <button onclick="ui.closeDrawer()" class="text-gray-400 p-2"><i class="fa-solid fa-chevron-down"></i></button>
+            <span class="font-bold truncate px-2" id="mobileTitle">Preview</span>
+            <button onclick="actions.toggleFav()" id="mobileFavBtn" class="text-gray-400 p-2"><i class="fa-regular fa-star"></i></button>
+        </div>
+        <div id="mobilePreview" class="flex-1 flex items-center justify-center bg-black overflow-hidden relative"></div>
+        <div class="h-16 bg-gray-900 flex justify-evenly items-center text-gray-400 shrink-0">
+            <button onclick="actions.nav(-1)" class="p-4"><i class="fa-solid fa-backward-step fa-lg"></i></button>
+            <button onclick="actions.toggleTheater()" class="p-4"><i class="fa-solid fa-expand fa-lg"></i></button>
+            <button onclick="actions.delete()" class="p-4 text-red-800 hover:text-red-500"><i class="fa-solid fa-trash fa-lg"></i></button>
+            <button onclick="actions.nav(1)" class="p-4"><i class="fa-solid fa-forward-step fa-lg"></i></button>
+        </div>
+    </div>
 
+    <!-- Theater Mode -->
+    <div id="theaterMode" class="hidden fixed inset-0 bg-black z-[100] flex items-center justify-center">
+        <button onclick="actions.toggleTheater()" class="absolute top-4 right-4 text-white/50 hover:text-white z-50 p-4 bg-black/50 rounded-full"><i class="fa-solid fa-xmark fa-xl"></i></button>
+        <div id="theaterContent" class="w-full h-full flex items-center justify-center"></div>
+        <button onclick="actions.nav(-1)" class="absolute left-4 top-1/2 -translate-y-1/2 text-white/30 hover:text-white p-4"><i class="fa-solid fa-chevron-left fa-2xl"></i></button>
+        <button onclick="actions.nav(1)" class="absolute right-4 top-1/2 -translate-y-1/2 text-white/30 hover:text-white p-4"><i class="fa-solid fa-chevron-right fa-2xl"></i></button>
+    </div>
+
+    <!-- Converter Modal -->
+    <div id="converterModal" class="hidden fixed inset-0 z-[200] modal-overlay flex items-center justify-center p-4">
+        <div class="bg-gray-900 border border-gray-700 rounded-xl shadow-2xl w-full max-w-4xl h-[85vh] flex flex-col overflow-hidden">
+            <!-- Modal Header -->
+            <div class="bg-gray-800 p-4 border-b border-gray-700 flex justify-between items-center">
+                <h2 class="text-lg font-bold text-white"><i class="fa-solid fa-wand-magic-sparkles text-blue-400 mr-2"></i>Media Converter</h2>
+                <button onclick="converter.close()" class="text-gray-400 hover:text-white"><i class="fa-solid fa-xmark fa-lg"></i></button>
+            </div>
+            
+            <!-- Modal Body -->
+            <div class="flex-1 flex flex-col md:flex-row overflow-hidden">
+                <!-- Settings Panel -->
+                <div class="w-full md:w-1/3 bg-gray-900 p-4 overflow-y-auto border-r border-gray-700">
+                    <!-- Image Settings -->
+                    <div class="settings-group">
+                        <span class="settings-label"><i class="fa-regular fa-image mr-1"></i> 画像設定</span>
+                        <div class="space-y-3">
+                            <div>
+                                <select id="convImgFormat">
+                                    <option value="jpeg">JPEG (.jpg)</option>
+                                    <option value="png">PNG (.png)</option>
+                                    <option value="webp">WebP (.webp)</option>
+                                    <option value="avif">AVIF (.avif)</option>
+                                    <option value="ico">ICO (.ico)</option>
+                                </select>
+                            </div>
+                            <div class="flex gap-2">
+                                <input type="number" id="convImgQuality" value="85" min="1" max="100" placeholder="品質(%)" title="品質">
+                                <select id="convResizeMode" onchange="converter.toggleResize()">
+                                    <option value="original">リサイズ無</option>
+                                    <option value="width">幅指定</option>
+                                </select>
+                            </div>
+                            <input type="number" id="convResizeWidth" class="hidden" value="1200" placeholder="幅(px)">
+                        </div>
+                    </div>
+
+                    <!-- Audio/Video Settings -->
+                    <div class="settings-group">
+                        <span class="settings-label"><i class="fa-solid fa-music mr-1"></i> 音声 / 動画設定</span>
+                        <div class="space-y-3">
+                            <select id="convAudioFormat">
+                                <optgroup label="音声変換">
+                                    <option value="mp3">MP3 (高速)</option>
+                                    <option value="wav">WAV (高速)</option>
+                                    <option value="m4a">AAC/M4A (録音)</option>
+                                </optgroup>
+                                <optgroup label="動画変換">
+                                    <option value="webm">WebM (録画)</option>
+                                </optgroup>
+                            </select>
+                            <select id="convBitrate">
+                                <option value="128">128 kbps</option>
+                                <option value="192" selected>192 kbps</option>
+                                <option value="320">320 kbps</option>
+                            </select>
+                            <p class="text-[10px] text-gray-500">* 動画(WebM)は再生時間と同じ時間がかかります</p>
+                        </div>
+                    </div>
+
+                    <!-- Output Settings -->
+                    <div class="settings-group">
+                        <span class="settings-label"><i class="fa-solid fa-download mr-1"></i> 出力・保存設定</span>
+                        <div class="space-y-3">
+                            <div>
+                                <span class="text-[10px] text-gray-500 mb-1 block">保存先</span>
+                                <select id="convSaveDest">
+                                    <option value="download">ダウンロードフォルダ</option>
+                                    <option value="same">元ファイルと同じフォルダ</option>
+                                    <option value="custom">別のフォルダを指定...</option>
+                                </select>
+                            </div>
+                            <div class="flex gap-2 text-gray-300 text-xs py-1">
+                                <label><input type="radio" name="convMode" value="single" checked> 個別保存</label>
+                                <label id="zipOption"><input type="radio" name="convMode" value="zip"> ZIP保存</label>
+                            </div>
+                            <div class="bg-red-900/20 p-2 rounded border border-red-900/30">
+                                <label class="flex items-center gap-2 text-xs text-red-200 cursor-pointer">
+                                    <input type="checkbox" id="convDeleteOrig">
+                                    <span>変換成功後に元ファイルを削除</span>
+                                </label>
+                            </div>
+                            <input type="text" id="convZipName" class="hidden" placeholder="ZIPファイル名" value="converted_files">
+                            <div class="flex gap-1 items-center">
+                                <input type="text" id="convPrefix" placeholder="接頭辞">
+                                <input type="text" id="convSuffix" placeholder="接尾辞">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Process Panel -->
+                <div class="w-full md:w-2/3 bg-gray-950 p-6 flex flex-col relative">
+                    <div class="flex-1 overflow-y-auto mb-4 border border-gray-800 rounded bg-gray-900 p-2" id="convLog">
+                        <div class="text-gray-500 text-center mt-10">
+                            変換したいファイルを選択して<br>「変換開始」を押してください
+                        </div>
+                    </div>
+                    <!-- Progress Overlay -->
+                    <div id="convProgress" class="hidden absolute inset-0 bg-gray-900/90 flex-col items-center justify-center z-10">
+                        <div class="loader w-16 h-16 border-4 mb-4"></div>
+                        <div id="convPct" class="text-2xl font-bold text-white mb-2">0%</div>
+                        <div class="w-64 progress-track mb-2"><div id="convBar" class="progress-fill"></div></div>
+                        <div id="convStatus" class="text-blue-400 font-bold mb-1">準備中...</div>
+                        <div id="convSub" class="text-gray-500 text-xs"></div>
+                    </div>
+                    <div class="flex justify-between items-center mt-auto pt-4 border-t border-gray-800">
+                        <div class="text-xs text-gray-500" id="convCountInfo">対象: 0 ファイル</div>
+                        <button id="btnStartConv" onclick="converter.start()" class="bg-blue-600 hover:bg-blue-500 text-white px-8 py-3 rounded-full font-bold shadow-lg transition disabled:opacity-50 disabled:cursor-not-allowed">
+                            変換開始
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Browser Compat Modal -->
+    <div id="browserModal" class="fixed inset-0 bg-black/90 z-[999] hidden flex items-center justify-center p-4">
+        <div class="bg-gray-800 border border-gray-700 rounded-xl p-6 max-w-md w-full shadow-2xl">
+            <h2 class="text-xl font-bold text-red-400 mb-4"><i class="fa-solid fa-triangle-exclamation mr-2"></i>ブラウザ非対応</h2>
+            <p class="text-gray-300 mb-4 leading-relaxed">
+                お使いのブラウザは、このツールが必要とする「フォルダアクセス機能」に対応していません。
+            </p>
+            <div class="bg-gray-900 rounded p-4 mb-4 text-sm">
+                <p class="font-bold text-green-400 mb-2"><i class="fa-solid fa-check mr-2"></i>推奨ブラウザ (PCのみ)</p>
+                <ul class="list-disc list-inside text-gray-300 space-y-1 pl-2">
+                    <li>Google Chrome (デスクトップ版)</li>
+                    <li>Microsoft Edge (デスクトップ版)</li>
+                    <li>Opera (デスクトップ版)</li>
+                </ul>
+                <p class="font-bold text-red-400 mt-4 mb-2"><i class="fa-solid fa-xmark mr-2"></i>非対応</p>
+                <ul class="list-disc list-inside text-gray-400 space-y-1 pl-2">
+                    <li>iPhone / iPad (全ブラウザ)</li>
+                    <li>Android (全ブラウザ)</li>
+                    <li>Firefox, Safari</li>
+                </ul>
+            </div>
+            <button onclick="document.getElementById('browserModal').classList.add('hidden')" class="w-full bg-gray-700 hover:bg-gray-600 py-2 rounded text-white font-bold">閉じる (動作保証外)</button>
+        </div>
+    </div>
+
+    <!-- Drag Overlay -->
+    <div id="dragOverlay" class="fixed inset-0 bg-blue-600/80 z-[300] hidden flex-col items-center justify-center text-white pointer-events-none">
+        <i class="fa-solid fa-cloud-arrow-down text-9xl mb-4 animate-bounce"></i>
+        <h2 class="text-4xl font-bold">Drop Folder Here</h2>
+    </div>
+
+    <!-- MAIN SCRIPT -->
     <script>
-        const dropArea = document.getElementById('drop-area');
-        const fileInput = document.getElementById('fileInput');
-        const folderInput = document.getElementById('folderInput');
-        const statusDiv = document.getElementById('status');
-        const processButton = document.getElementById('processButton');
-        const clearButton = document.getElementById('clearButton');
-        const fileListArea = document.getElementById('file-list-area');
-        const fileListContent = document.getElementById('file-list-content');
-        const fileCountLabel = document.getElementById('file-count-label');
-        const liteModeBadge = document.getElementById('lite-mode-badge');
-        
-        const loadingOverlay = document.getElementById('loading-overlay');
-        const loadingPercent = document.getElementById('loading-percent');
-        const loadingText = document.getElementById('loading-text');
-        const loadingSubtext = document.getElementById('loading-subtext');
-        const overlayProgressBar = document.getElementById('overlay-progress-bar');
-
-        const imgFormatSelect = document.getElementById('imgFormat');
-        const bgColorSelect = document.getElementById('bgColor');
-        const imgQualityInput = document.getElementById('imgQuality');
-        const resizeModeSelect = document.getElementById('resizeMode');
-        const resizeWidthGroup = document.getElementById('resizeWidthGroup');
-        const resizeWidthInput = document.getElementById('resizeWidth');
-        const minResolutionInput = document.getElementById('minResolution');
-        
-        const audioFormatSelect = document.getElementById('audioFormat');
-        const audioBitrateSelect = document.getElementById('audioBitrate');
-        
-        const namePrefixInput = document.getElementById('namePrefix');
-        const nameSuffixInput = document.getElementById('nameSuffix');
-        const downloadDelayInput = document.getElementById('downloadDelay');
-        const delayGroup = document.getElementById('delayGroup');
-        const zipNameGroup = document.getElementById('zipNameGroup');
-        const zipFileNameInput = document.getElementById('zipFileName');
-
-        let selectedFiles = [];
-
-        // UI Updates
-        const updateOverlay = (pct, mainTxt, subTxt) => {
-            if(pct !== null) {
-                loadingPercent.textContent = `${Math.round(pct)}%`;
-                overlayProgressBar.style.width = `${pct}%`;
-            }
-            if(mainTxt) loadingText.textContent = mainTxt;
-            if(subTxt) loadingSubtext.textContent = subTxt;
+        /** --- STATE MANAGEMENT --- */
+        const state = {
+            dirHandle: null,
+            allEntries: [],     
+            visibleItems: [],   
+            currentPath: "",    
+            selection: new Set(),
+            lastSelectedIdx: -1,
+            viewMode: 'grid',   
+            sortType: 'name_asc',
+            favorites: new Set(),
+            previewUrl: null,   
+            colCount: 0, itemWidth: 0, itemHeight: 0, gap: 0,
+            outputDirHandle: null,
+            convertQueue: [] 
         };
 
-        resizeModeSelect.addEventListener('change', () => {
-            if(resizeModeSelect.value === 'width') resizeWidthGroup.classList.remove('hidden');
-            else resizeWidthGroup.classList.add('hidden');
-        });
-
-        document.querySelectorAll('input[name="dlMode"]').forEach(radio => {
-            radio.addEventListener('change', (e) => {
-                if(e.target.value === 'zip') {
-                    delayGroup.classList.add('hidden');
-                    zipNameGroup.classList.remove('hidden');
-                } else {
-                    delayGroup.classList.remove('hidden');
-                    zipNameGroup.classList.add('hidden');
-                }
-            });
-        });
-
-        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(name => {
-            dropArea.addEventListener(name, (e) => { e.preventDefault(); e.stopPropagation(); }, false);
-        });
-        dropArea.addEventListener('dragenter', () => dropArea.classList.add('highlight'));
-        dropArea.addEventListener('dragover', () => dropArea.classList.add('highlight'));
-        dropArea.addEventListener('dragleave', () => dropArea.classList.remove('highlight'));
-        dropArea.addEventListener('drop', (e) => {
-            dropArea.classList.remove('highlight');
-            handleDropEvent(e);
-        });
-        
-        fileInput.addEventListener('change', (e) => { handleNewFiles(e.target.files); fileInput.value = ''; });
-        folderInput.addEventListener('change', (e) => { handleNewFiles(e.target.files); folderInput.value = ''; });
-        processButton.addEventListener('click', startProcessing);
-
-        // --- File Type Logic (Updated for Video) ---
-        function getFileType(file) {
-            if (!file || !file.name) return 'unknown';
-            const name = file.name.toLowerCase();
-            const type = file.type;
-            const imgExts = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp', '.ico', '.avif', '.heic', '.tif', '.tiff', '.raw', '.cr2'];
-            const audioExts = ['.mp3', '.wav', '.ogg', '.m4a', '.flac', '.aac', '.wma', '.opus', '.aiff'];
-            const videoExts = ['.mp4', '.mov', '.webm', '.mkv', '.avi', '.wmv', '.flv'];
+        const dom = {
+            scroller: document.getElementById('scroller'),
+            container: document.getElementById('virtualContainer'),
+            status: document.getElementById('globalStatus'),
+            statusText: document.getElementById('statusText'),
+            breadcrumbs: document.getElementById('breadcrumbs'),
+            pcPreview: document.getElementById('pcPreview'),
+            mobilePreview: document.getElementById('mobilePreview'),
+            theaterContent: document.getElementById('theaterContent'),
+            mobileDrawer: document.getElementById('mobileDrawer'),
+            theater: document.getElementById('theaterMode'),
+            searchInput: document.getElementById('searchInput'),
+            sortSelect: document.getElementById('sortSelect'),
+            historyGroup: document.getElementById('historyGroup'),
+            metaName: document.getElementById('metaName'),
+            metaType: document.getElementById('metaType'),
+            metaSize: document.getElementById('metaSize'),
+            metaDate: document.getElementById('metaDate'),
+            playSpeed: document.getElementById('playSpeed'),
+            autoNext: document.getElementById('autoNext'),
             
-            if (type.startsWith('image/') || imgExts.some(e => name.endsWith(e))) return 'image';
-            if (type.startsWith('audio/') || audioExts.some(e => name.endsWith(e))) return 'audio';
-            if (type.startsWith('video/') || videoExts.some(e => name.endsWith(e))) return 'video';
-            return 'unknown';
-        }
+            // Converter DOM
+            modal: document.getElementById('converterModal'),
+            convLog: document.getElementById('convLog'),
+            convProgress: document.getElementById('convProgress'),
+            convBar: document.getElementById('convBar'),
+            convPct: document.getElementById('convPct'),
+            convStatus: document.getElementById('convStatus'),
+            convSub: document.getElementById('convSub'),
+            btnStartConv: document.getElementById('btnStartConv'),
+            convCountInfo: document.getElementById('convCountInfo')
+        };
 
-        // --- Drop & Folder Handling ---
-        async function handleDropEvent(e) {
-            e.preventDefault();
-            const items = e.dataTransfer.items;
-            const entries = [];
-
-            if (items) {
-                for (let i = 0; i < items.length; i++) {
-                    const entry = items[i].webkitGetAsEntry ? items[i].webkitGetAsEntry() : null;
-                    if (entry) entries.push(entry);
-                }
-            }
-
-            loadingOverlay.style.display = 'flex';
-            updateOverlay(null, "スキャン中...", "ファイル構造を確認しています...");
-            await new Promise(r => setTimeout(r, 50));
-
-            const files = [];
-            if (entries.length > 0) {
-                const queue = entries.map(entry => traverseFileTree(entry));
-                const results = await Promise.all(queue);
-                results.forEach(res => res.forEach(f => files.push(f)));
-            } else {
-                for (let i = 0; i < e.dataTransfer.files.length; i++) {
-                    files.push(e.dataTransfer.files[i]);
-                }
-            }
-
-            loadingOverlay.style.display = 'none';
-            handleNewFiles(files);
-        }
-
-        function traverseFileTree(item, path = "") {
-            return new Promise((resolve) => {
-                if (item.isFile) {
-                    item.file(file => resolve([file]));
-                } else if (item.isDirectory) {
-                    const dirReader = item.createReader();
-                    const entries = [];
-                    const readEntries = () => {
-                        dirReader.readEntries(async (results) => {
-                            if (results.length) {
-                                entries.push(...results);
-                                readEntries();
-                            } else {
-                                const promises = entries.map(entry => traverseFileTree(entry, path + item.name + "/"));
-                                const subResults = await Promise.all(promises);
-                                resolve(subResults.flat());
-                            }
-                        }, (err) => resolve([]));
+        /** --- DATABASE (IndexedDB) --- */
+        const db = {
+            conn: null,
+            async init() {
+                return new Promise((resolve) => {
+                    const req = indexedDB.open('MediaWorkstationDB', 1);
+                    req.onupgradeneeded = e => {
+                        const d = e.target.result;
+                        if (!d.objectStoreNames.contains('sys')) d.createObjectStore('sys');
+                        if (!d.objectStoreNames.contains('favs')) d.createObjectStore('favs', {keyPath: 'path'});
                     };
-                    readEntries();
+                    req.onsuccess = e => { this.conn = e.target.result; resolve(); };
+                });
+            },
+            async setRoot(handle) { this.conn.transaction('sys', 'readwrite').objectStore('sys').put(handle, 'root'); },
+            async getRoot() { return new Promise(r => { const req = this.conn.transaction('sys').objectStore('sys').get('root'); req.onsuccess = () => r(req.result); }); },
+            async clearRoot() { return new Promise(r => { const tx = this.conn.transaction('sys', 'readwrite'); tx.objectStore('sys').delete('root'); tx.oncomplete = () => r(); }); },
+            async loadFavs() { return new Promise(r => { const req = this.conn.transaction('favs').objectStore('favs').getAllKeys(); req.onsuccess = () => { state.favorites = new Set(req.result); r(); }; }); },
+            async toggleFav(path) {
+                const tx = this.conn.transaction('favs', 'readwrite').objectStore('favs');
+                if (state.favorites.has(path)) { tx.delete(path); state.favorites.delete(path); } else { tx.put({path}); state.favorites.add(path); }
+            }
+        };
+
+        /** --- INITIALIZATION --- */
+        (async () => {
+            // Check Browser Support
+            if (!('showDirectoryPicker' in window)) {
+                document.getElementById('browserModal').classList.remove('hidden');
+                document.getElementById('btnOpen').classList.add('opacity-50', 'cursor-not-allowed');
+                document.getElementById('btnOpen').title = "お使いのブラウザでは利用できません";
+            }
+
+            await db.init();
+            await db.loadFavs();
+            
+            const root = await db.getRoot();
+            if (root) {
+                dom.historyGroup.classList.remove('hidden');
+                document.getElementById('btnRecent').onclick = () => loadDir(root);
+                document.getElementById('btnClearHistory').onclick = async (e) => {
+                    e.stopPropagation();
+                    if(confirm("履歴を削除しますか？")) { await db.clearRoot(); dom.historyGroup.classList.add('hidden'); }
+                };
+            }
+
+            document.getElementById('btnOpen').onclick = async () => { 
+                if(!('showDirectoryPicker' in window)) return alert("このブラウザは対応していません");
+                try { const h = await window.showDirectoryPicker(); loadDir(h); } catch(e){} 
+            };
+
+            window.addEventListener('resize', () => { layout.calc(); render.request(); });
+            
+            // Optimized Scroll Listener
+            dom.scroller.addEventListener('scroll', () => {
+                if (!render.ticking) {
+                    window.requestAnimationFrame(() => { render.virtual(); render.ticking = false; });
+                    render.ticking = true;
+                }
+            });
+
+            document.getElementById('viewGrid').onclick = () => ui.setView('grid');
+            document.getElementById('viewList').onclick = () => ui.setView('list');
+            dom.searchInput.addEventListener('input', logic.applyFilters);
+            dom.sortSelect.addEventListener('change', (e) => { state.sortType = e.target.value; logic.sortItems(); });
+            document.getElementById('btnFavFilter').onclick = (e) => { e.currentTarget.classList.toggle('text-yellow-400'); logic.applyFilters(); };
+            document.addEventListener('keydown', handleKey);
+
+            const dragOverlay = document.getElementById('dragOverlay');
+            window.addEventListener('dragover', e => { e.preventDefault(); dragOverlay.classList.remove('hidden'); dragOverlay.classList.add('flex'); });
+            window.addEventListener('dragleave', e => { if(e.target === dragOverlay) dragOverlay.classList.add('hidden'); });
+            window.addEventListener('drop', async e => {
+                e.preventDefault(); dragOverlay.classList.add('hidden');
+                const item = e.dataTransfer.items[0];
+                if (item && item.getAsFileSystemHandle) { const h = await item.getAsFileSystemHandle(); if(h.kind === 'directory') loadDir(h); }
+            });
+        })();
+
+        /** --- CORE LOGIC --- */
+        async function loadDir(handle) {
+            try { 
+                if ((await handle.queryPermission({mode:'readwrite'})) !== 'granted') 
+                    if ((await handle.requestPermission({mode:'readwrite'})) !== 'granted') return; 
+            } catch(e) { alert("アクセス権限がありません"); return; }
+            
+            state.dirHandle = handle; db.setRoot(handle);
+            dom.historyGroup.classList.add('hidden'); document.getElementById('emptyState').classList.add('hidden');
+            state.allEntries = []; state.currentPath = ""; state.selection.clear(); ui.clearPreviews();
+            ui.setLoading(true, "フォルダをスキャン中...");
+            await scanRecursively(handle, "");
+            ui.setLoading(false);
+            logic.applyFilters();
+        }
+
+        async function scanRecursively(dirHandle, path) {
+            for await (const entry of dirHandle.values()) {
+                const fullPath = path + entry.name;
+                if (entry.kind === 'directory') {
+                    state.allEntries.push({ type: 'folder', name: entry.name, path: fullPath + "/", parent: path, handle: entry });
+                    await scanRecursively(entry, fullPath + "/");
                 } else {
-                    resolve([]);
+                    const ext = entry.name.split('.').pop().toLowerCase();
+                    const type = getFileType(ext);
+                    if (type) state.allEntries.push({ type, name: entry.name, ext, path: fullPath, parent: path, handle: entry, parentHandle: dirHandle, size: null, date: null });
                 }
-            });
+            }
         }
 
-        function handleNewFiles(fileList) {
-            if (!fileList || fileList.length === 0) return;
-            const newFiles = Array.from(fileList).filter(f => {
-                if (f.name.startsWith('.') || f.name.toLowerCase() === 'thumbs.db') return false;
-                return getFileType(f) !== 'unknown';
-            });
-
-            if (newFiles.length === 0) {
-                log('警告: 対応ファイルが見つかりませんでした。', 'warn');
-                return;
-            }
-            
-            selectedFiles = [...selectedFiles, ...newFiles];
-            updateFileListUI();
-            log(`${newFiles.length}個のファイルを追加しました。`, 'info');
+        function getFileType(ext) {
+            if (['jpg','jpeg','png','gif','webp','svg','bmp','ico','avif'].includes(ext)) return 'image';
+            if (['mp4','webm','mov','mkv','avi','wmv'].includes(ext)) return 'video';
+            if (['mp3','wav','ogg','opus','m4a','flac','aac'].includes(ext)) return 'audio';
+            return null;
         }
 
-        function updateFileListUI() {
-            fileListContent.innerHTML = '';
-            if (selectedFiles.length === 0) {
-                fileListArea.style.display = 'none';
-                processButton.disabled = true;
-                clearButton.style.display = 'none';
-                return;
+        const logic = {
+            applyFilters() {
+                const search = dom.searchInput.value.toLowerCase();
+                const isFavMode = document.getElementById('btnFavFilter').classList.contains('text-yellow-400');
+                state.visibleItems = state.allEntries.filter(item => {
+                    const isDeep = (search || isFavMode);
+                    if (!isDeep && item.parent !== state.currentPath) return false;
+                    if (search && !item.name.toLowerCase().includes(search)) return false;
+                    if (isFavMode && !state.favorites.has(item.path)) return false;
+                    return true;
+                });
+                ui.renderBreadcrumbs();
+                this.sortItems();
+            },
+            async sortItems() {
+                const [key, order] = state.sortType.split('_');
+                if (key === 'date' || key === 'size') {
+                    const needsLoad = state.visibleItems.filter(i => i.type !== 'folder' && i.size === null);
+                    if (needsLoad.length > 0) {
+                        ui.setLoading(true, "情報を取得中...");
+                        const chunks = []; for (let i=0; i<needsLoad.length; i+=20) chunks.push(needsLoad.slice(i, i+20));
+                        for (const chunk of chunks) {
+                            await Promise.all(chunk.map(async (item) => {
+                                try { const f = await item.handle.getFile(); item.size = f.size; item.date = f.lastModified; } catch(e){ item.size=0; item.date=0; }
+                            }));
+                        }
+                        ui.setLoading(false);
+                    }
+                }
+                state.visibleItems.sort((a, b) => {
+                    if (a.type === 'folder' && b.type !== 'folder') return -1;
+                    if (a.type !== 'folder' && b.type === 'folder') return 1;
+                    let valA, valB;
+                    if (key === 'name') { valA = a.name; valB = b.name; }
+                    else if (key === 'size') { valA = a.size || 0; valB = b.size || 0; }
+                    else if (key === 'date') { valA = a.date || 0; valB = b.date || 0; }
+                    if (typeof valA === 'string') return order==='asc' ? valA.localeCompare(valB) : valB.localeCompare(valA);
+                    return order==='asc' ? valA - valB : valB - valA;
+                });
+                layout.calc(); render.request();
             }
-            fileListArea.style.display = 'block';
-            clearButton.style.display = 'inline-block';
-            processButton.disabled = false;
-            fileCountLabel.textContent = `待機中: ${selectedFiles.length}個`;
+        };
 
-            const isLiteMode = selectedFiles.length > 50;
-            if (isLiteMode) {
-                liteModeBadge.style.display = 'inline-block';
-                liteModeBadge.textContent = `⚡軽量モード (プレビューOFF)`;
-            } else {
-                liteModeBadge.style.display = 'none';
-            }
-
-            const fragment = document.createDocumentFragment();
-
-            selectedFiles.forEach((file, index) => {
-                const type = getFileType(file);
-                const size = (file.size / 1024).toFixed(1) + ' KB';
-                const div = document.createElement('div');
-                div.className = isLiteMode ? 'file-item lite-mode' : 'file-item';
-                
-                let previewHtml = '';
-                let extraHtml = '';
-
-                if (isLiteMode) {
-                    let icon = '📄';
-                    if (type === 'image') icon = '🖼️';
-                    if (type === 'audio') icon = '🎵';
-                    if (type === 'video') icon = '🎬';
-                    previewHtml = `<div class="preview-box" style="background:#eee; font-size:16px;">${icon}</div>`;
+        const layout = {
+            calc() {
+                const w = dom.scroller.clientWidth;
+                if (state.viewMode === 'grid') {
+                    state.itemWidth = 120; state.itemHeight = 150; state.gap = 16;
+                    state.colCount = Math.max(2, Math.floor((w - 32) / (state.itemWidth + state.gap)));
                 } else {
-                    const fileURL = URL.createObjectURL(file);
-                    if (type === 'image') {
-                        previewHtml = `<div class="preview-box"><img src="${fileURL}" class="preview-img" loading="lazy"></div>`;
-                    } else if (type === 'audio') {
-                        previewHtml = `<div class="preview-box"><span class="preview-icon">🎵</span></div>`;
-                        extraHtml = `<audio controls src="${fileURL}" class="mini-player"></audio>`;
-                    } else if (type === 'video') {
-                        previewHtml = `<div class="preview-box"><video src="${fileURL}" class="preview-video" muted></video></div>`;
-                        extraHtml = `<span style="font-size:0.8em; color:#007bff;">[動画]</span>`;
-                    } else {
-                        previewHtml = `<div class="preview-box"><span class="preview-icon">📄</span></div>`;
-                    }
+                    state.colCount = 1; state.itemWidth = w - 24; state.itemHeight = 48; state.gap = 4;
                 }
-
-                div.innerHTML = `
-                    ${previewHtml}
-                    <div class="file-info">
-                        <span class="file-name" title="${file.name}">${file.name}</span>
-                        <div class="file-meta">${size}</div>
-                        ${extraHtml}
-                    </div>
-                    <span class="remove-btn" onclick="removeFile(${index})" title="削除">×</span>
-                `;
-                fragment.appendChild(div);
-            });
-
-            fileListContent.appendChild(fragment);
-        }
-
-        window.removeFile = function(index) { selectedFiles.splice(index, 1); updateFileListUI(); };
-        window.manualClear = function() { selectedFiles = []; updateFileListUI(); statusDiv.innerHTML = ''; };
-
-        // --- Main Process ---
-        async function startProcessing() {
-            if (selectedFiles.length === 0) return;
-            
-            loadingOverlay.style.display = 'flex';
-            updateOverlay(0, "準備中...", "");
-            
-            const startTime = performance.now();
-            const dlMode = document.querySelector('input[name="dlMode"]:checked').value;
-            const isZip = (dlMode === 'zip');
-
-            let workList = [...selectedFiles];
-            const images = workList.filter(f => getFileType(f) === 'image');
-
-            if (images.length > 0 && parseInt(minResolutionInput.value) > 0) {
-                updateOverlay(null, "フィルタ実行中...", "");
-                await new Promise(r => setTimeout(r, 50));
-                const passed = await preProcessImages(images);
-                const passedSet = new Set(passed);
-                workList = workList.filter(f => getFileType(f) !== 'image' || passedSet.has(f));
             }
+        };
 
-            if (workList.length === 0) {
-                log('処理対象がありません。', 'error');
-                loadingOverlay.style.display = 'none';
-                return;
-            }
-
-            let success = 0, fail = 0;
-            const delay = parseFloat(downloadDelayInput.value) * 1000;
-            const zip = isZip ? new JSZip() : null;
-            const total = workList.length;
-
-            for (let i = 0; i < total; i++) {
-                const file = workList[i];
-                const type = getFileType(file);
+        const render = {
+            ticking: false,
+            request() { if(!this.ticking) { window.requestAnimationFrame(() => { this.virtual(); this.ticking = false; }); this.ticking = true; } },
+            virtual() {
+                const total = state.visibleItems.length;
+                const { itemHeight, gap, colCount, itemWidth } = state;
+                const rowCount = Math.ceil(total / colCount);
+                dom.container.style.height = `${rowCount * (itemHeight + gap) + 40}px`;
                 
-                updateOverlay(0, `処理中 (${i+1}/${total})`, file.name);
-                await new Promise(r => setTimeout(r, 20));
+                const scrollTop = dom.scroller.scrollTop;
+                const viewHeight = dom.scroller.clientHeight;
+                const startRow = Math.floor(scrollTop / (itemHeight + gap));
+                const endRow = Math.ceil((scrollTop + viewHeight) / (itemHeight + gap));
+                const startIndex = Math.max(0, startRow * colCount);
+                const endIndex = Math.min(total, (endRow + 1) * colCount);
 
-                const progressCallback = (p) => { updateOverlay(p, null, null); };
-
-                try {
-                    log(`[${i+1}/${total}] ${file.name} 処理中...`, 'info');
+                let html = '';
+                for (let i = startIndex; i < endIndex; i++) {
+                    const item = state.visibleItems[i];
+                    const row = Math.floor(i / colCount); const col = i % colCount;
+                    const top = row * (itemHeight + gap) + 10;
+                    const left = col * (state.viewMode==='grid' ? itemWidth : 0) + (col * gap) + 12;
+                    const isSel = state.selection.has(i);
+                    const isFav = state.favorites.has(item.path);
                     
-                    let blob, ext;
-                    if (type === 'image') {
-                        updateOverlay(50, null, null);
-                        await new Promise(r => setTimeout(r, 20)); 
-                        
-                        const fmt = imgFormatSelect.value;
-                        blob = await convertImage(file, fmt);
-                        if (fmt === 'jpeg') ext = 'jpg';
-                        else if (fmt === 'ico') ext = 'ico';
-                        else ext = fmt;
-                        
-                        updateOverlay(100, null, null);
-                    } else if (type === 'audio') {
-                        const fmt = audioFormatSelect.value;
-                        if(fmt === 'webm') {
-                            throw new Error("音声設定でWebM(動画)は選択できません。動画変換モード(WebM)を使用してください。");
-                        }
-                        blob = await convertAudio(file, fmt, progressCallback);
-                        ext = fmt;
-                    } else if (type === 'video') {
-                        // Video can be treated as Audio source OR Video source
-                        const fmt = audioFormatSelect.value;
-                        if (fmt === 'webm') {
-                            // Video -> Video (WebM)
-                            blob = await convertVideoToWebM(file, progressCallback);
-                            ext = 'webm';
-                        } else {
-                            // Video -> Audio (Extract)
-                            blob = await convertAudio(file, fmt, progressCallback);
-                            ext = fmt;
-                        }
-                    }
+                    let icon = '';
+                    if (item.type === 'folder') icon = `<i class="fa-solid fa-folder text-yellow-500 text-4xl"></i>`;
+                    else if (item.type === 'image') icon = `<i class="fa-regular fa-image text-purple-400 text-3xl"></i>`;
+                    else if (item.type === 'video') icon = `<i class="fa-solid fa-film text-red-400 text-3xl"></i>`;
+                    else icon = `<i class="fa-solid fa-music text-green-400 text-3xl"></i>`;
 
-                    const originalName = file.name.substring(0, file.name.lastIndexOf('.')) || file.name;
-                    const prefix = namePrefixInput.value;
-                    const suffix = nameSuffixInput.value;
-                    const newName = `${prefix}${originalName}${suffix}.${ext}`;
-
-                    if (isZip) {
-                        zip.file(newName, blob);
-                        log(`📦 ZIPに追加: ${newName}`, 'success');
+                    if (state.viewMode === 'grid') {
+                        html += `<div class="virtual-item flex flex-col items-center justify-center rounded bg-gray-800 border ${isSel?'selected-item':'border-gray-700 hover:bg-gray-700'}" style="width:${itemWidth}px; height:${itemHeight}px; transform:translate(${left}px, ${top}px)" onclick="actions.clickItem(event, ${i})" ondblclick="actions.openItem(${i})"><div class="relative mb-2">${icon}${isFav?'<i class="fa-solid fa-star text-yellow-400 absolute -top-1 -right-4 text-xs drop-shadow"></i>':''}</div><div class="text-xs text-center w-full truncate px-2 text-gray-300">${item.name}</div></div>`;
                     } else {
-                        downloadBlob(blob, newName);
-                        log(`✅ 保存: ${newName}`, 'success');
-                        await new Promise(r => setTimeout(r, delay));
+                        html += `<div class="virtual-item flex items-center px-4 rounded bg-gray-800 border ${isSel?'selected-item':'border-gray-700 hover:bg-gray-700'}" style="width:${itemWidth}px; height:${itemHeight}px; transform:translate(${left}px, ${top}px)" onclick="actions.clickItem(event, ${i})" ondblclick="actions.openItem(${i})"><div class="w-8 text-center mr-4">${icon.replace(/text-\d+xl/,'text-xl')}</div><div class="flex-1 text-sm text-gray-200 truncate">${item.name}</div>${isFav?'<i class="fa-solid fa-star text-yellow-400 text-xs mr-4"></i>':''}<div class="text-xs text-gray-500 w-16 text-right">${item.ext||'DIR'}</div></div>`;
                     }
-                    success++;
-
-                } catch (e) {
-                    console.error(e);
-                    log(`❌ ${file.name}: ${e.message}`, 'error');
-                    fail++;
                 }
+                dom.container.innerHTML = html;
             }
+        };
 
-            if (isZip && success > 0) {
-                updateOverlay(100, "ZIP生成中...", "しばらくお待ちください");
-                await new Promise(r => setTimeout(r, 50));
+        const ui = {
+            setLoading(b, t = "Loading...") { dom.status.style.display = b ? 'flex' : 'none'; document.getElementById('statusText').innerText = t; },
+            setView(m) { 
+                state.viewMode = m; 
+                document.getElementById('viewGrid').className = m==='grid'?'p-1.5 w-8 text-blue-400 bg-gray-700 rounded-l':'p-1.5 w-8 text-gray-400 hover:text-white rounded-l'; 
+                document.getElementById('viewList').className = m==='list'?'p-1.5 w-8 text-blue-400 bg-gray-700 rounded-r':'p-1.5 w-8 text-gray-400 hover:text-white rounded-r'; 
+                layout.calc(); render.request(); 
+            },
+            renderBreadcrumbs() {
+                const parts = state.currentPath.split('/').filter(Boolean);
+                let html = `<button onclick="actions.navTo('')" class="hover:text-white"><i class="fa-solid fa-house"></i></button>`;
+                let accum = ""; parts.forEach(p => { accum += p + "/"; html += `<span class="breadcrumb-item cursor-pointer hover:text-white" onclick="actions.navTo('${accum}')">${p}</span>`; });
+                dom.breadcrumbs.innerHTML = html;
+            },
+            clearPreviews() {
+                if (state.previewUrl) { URL.revokeObjectURL(state.previewUrl); state.previewUrl = null; }
+                [dom.pcPreview, dom.mobilePreview, dom.theaterContent].forEach(el => {
+                    const media = el.querySelector('video, audio');
+                    if(media) { media.pause(); media.src = ""; }
+                    el.innerHTML = '';
+                });
+                dom.pcPreview.innerHTML = '<span class="text-gray-600">No Preview</span>';
+            },
+            updateActionBar() {
+                const count = state.selection.size;
+                document.getElementById('selectionCount').innerText = `${count} 選択`;
+                document.getElementById('actionBar').style.height = count > 0 ? '40px' : '0';
+            },
+            closeDrawer() { dom.mobileDrawer.classList.remove('active'); },
+            openDrawer() { dom.mobileDrawer.classList.add('active'); }
+        };
+
+        const actions = {
+            clickItem(e, index) {
+                const isMulti = e.ctrlKey || e.metaKey; const isRange = e.shiftKey;
+                if (isRange && state.lastSelectedIdx !== -1) {
+                    const start = Math.min(state.lastSelectedIdx, index); const end = Math.max(state.lastSelectedIdx, index);
+                    state.selection.clear(); for (let i=start; i<=end; i++) state.selection.add(i);
+                } else if (isMulti) { if (state.selection.has(index)) state.selection.delete(index); else state.selection.add(index); state.lastSelectedIdx = index; }
+                else { state.selection.clear(); state.selection.add(index); state.lastSelectedIdx = index; }
+                render.request(); ui.updateActionBar(); this.preview(index);
+            },
+            openItem(index) { const item = state.visibleItems[index]; if (item.type === 'folder') this.navTo(item.path); else this.toggleTheater(); },
+            navTo(path) { state.currentPath = path; state.selection.clear(); dom.searchInput.value = ''; ui.clearPreviews(); logic.applyFilters(); },
+            async preview(index) {
+                if (index < 0 || index >= state.visibleItems.length) return;
+                const item = state.visibleItems[index];
+                if (!item || item.type === 'folder') { ui.clearPreviews(); return; }
+                
+                dom.metaName.innerText = item.name; dom.metaType.innerText = item.ext.toUpperCase();
+                document.getElementById('mobileTitle').innerText = item.name;
+                if (!item.size) { try { const f = await item.handle.getFile(); item.size = f.size; item.date = f.lastModified; } catch(e){} }
+                dom.metaSize.innerText = (item.size/1024/1024).toFixed(2) + " MB"; dom.metaDate.innerText = new Date(item.date).toLocaleDateString();
+                
+                ui.clearPreviews();
+                
                 try {
-                    const content = await zip.generateAsync({type:"blob"}, (meta) => {
-                         updateOverlay(meta.percent, "ZIP圧縮中...", meta.currentFile);
-                    });
+                    const file = await item.handle.getFile();
+                    state.previewUrl = URL.createObjectURL(file);
+                    const url = state.previewUrl;
+                    let html = '';
                     
-                    let zipName = zipFileNameInput.value.trim();
-                    if (!zipName) zipName = "converted_files";
-                    zipName = zipName.replace(/\.zip$/i, "") + ".zip";
-                    
-                    downloadBlob(content, zipName);
-                    log(`🎉 ZIPダウンロード完了！ (${zipName})`, 'success');
-                } catch(e) { log('ZIP生成失敗: ' + e.message, 'error'); }
-            }
+                    if (item.type === 'image') html = `<img src="${url}" class="max-w-full max-h-full object-contain">`;
+                    else if (item.type === 'video') html = `<video id="activeMedia" src="${url}" controls autoplay class="max-w-full max-h-full"></video>`;
+                    else if (item.type === 'audio') html = `<div class="text-center"><i class="fa-solid fa-music text-6xl animate-pulse mb-6 block text-green-400"></i><audio id="activeMedia" src="${url}" controls autoplay></audio></div>`;
 
-            const endTime = performance.now();
-            const duration = ((endTime - startTime) / 1000).toFixed(2);
-            log(`🏁 全処理完了！ (所要時間: ${duration}秒)`, 'log-time');
-            log(`成功: ${success} / 失敗: ${fail}`);
+                    let target = dom.pcPreview;
+                    if (!dom.theater.classList.contains('hidden')) target = dom.theaterContent;
+                    else if (window.innerWidth < 768) { target = dom.mobilePreview; ui.openDrawer(); }
+
+                    [dom.pcPreview, dom.mobilePreview, dom.theaterContent].forEach(el => el.innerHTML = '');
+                    target.innerHTML = html;
+
+                    if (target !== dom.pcPreview) dom.pcPreview.innerHTML = '<span class="text-gray-600">Active elsewhere</span>';
+
+                    // Speed & Auto Next
+                    const media = document.getElementById('activeMedia');
+                    if (media) {
+                        media.playbackRate = parseFloat(dom.playSpeed.value);
+                        media.onended = () => { if(dom.autoNext.checked) actions.nav(1); };
+                    }
+                    
+                    const isFav = state.favorites.has(item.path);
+                    document.getElementById('mobileFavBtn').innerHTML = `<i class="${isFav ? 'fa-solid text-yellow-400' : 'fa-regular'} fa-star"></i>`;
+
+                } catch(e) { console.error(e); }
+            },
+            changeSpeed(v) { const m = document.getElementById('activeMedia'); if(m) m.playbackRate = parseFloat(v); },
+            async delete() {
+                const sels = Array.from(state.selection); if(!sels.length || !confirm(`${sels.length}件を削除しますか？`)) return;
+                for(let idx of sels) { const item = state.visibleItems[idx]; try { await item.handle.remove(); } catch(e){} const gIdx = state.allEntries.findIndex(e => e.path === item.path); if (gIdx > -1) state.allEntries.splice(gIdx, 1); }
+                state.selection.clear(); ui.clearPreviews(); ui.closeDrawer(); logic.applyFilters();
+            },
+            async rename() {
+                const sels = Array.from(state.selection); if(sels.length !== 1) return alert('1つだけ選択してください');
+                const item = state.visibleItems[sels[0]]; const newName = prompt("名前を変更:", item.name); if(!newName || newName === item.name) return;
+                try { await item.handle.move(newName); item.name = newName; const parts = item.path.split('/'); parts.pop(); item.path = parts.join('/') + '/' + newName; logic.applyFilters(); this.preview(sels[0]); } catch(e) { alert("リネーム失敗"); }
+            },
+            async toggleFav() { const sels = Array.from(state.selection); for (let idx of sels) await db.toggleFav(state.visibleItems[idx].path); render.request(); if(sels.length===1) this.preview(sels[0]); },
+            toggleTheater() { 
+                const t = dom.theater; 
+                if(t.classList.contains('hidden')) { if(state.lastSelectedIdx === -1) return; t.classList.remove('hidden'); t.requestFullscreen().catch(e=>{}); this.preview(state.lastSelectedIdx); } 
+                else { document.exitFullscreen().catch(e=>{}); t.classList.add('hidden'); this.preview(state.lastSelectedIdx); } 
+            },
+            nav(dir) {
+                if (state.selection.size === 0) return;
+                let curr = state.lastSelectedIdx; if (curr === -1) curr = Array.from(state.selection)[0];
+                const next = curr + dir;
+                if (next >= 0 && next < state.visibleItems.length) { 
+                    state.selection.clear(); state.selection.add(next); state.lastSelectedIdx = next; this.preview(next); 
+                    const row = Math.floor(next / state.colCount); const top = row * (state.itemHeight + state.gap); 
+                    if(top < dom.scroller.scrollTop || top > dom.scroller.scrollTop + dom.scroller.clientHeight) dom.scroller.scrollTop = top; 
+                    render.request(); 
+                }
+            },
+            openConverter() { converter.open(); }
+        };
+
+        function handleKey(e) {
+            if (e.target.tagName === 'INPUT') return;
+            const count = state.visibleItems.length; if (count === 0) return;
+            let curr = state.lastSelectedIdx === -1 ? 0 : state.lastSelectedIdx; let next = curr;
+            if (e.key === 'Delete') { actions.delete(); return; } if (e.key === 'F2') { actions.rename(); return; }
+            if (e.key === 'Escape') { if(!dom.theater.classList.contains('hidden')) actions.toggleTheater(); else if(dom.mobileDrawer.classList.contains('active')) ui.closeDrawer(); else if(!dom.modal.classList.contains('hidden')) converter.close(); else { state.selection.clear(); render.request(); ui.updateActionBar(); ui.clearPreviews(); } return; }
+            if (e.key === 'Enter') { actions.openItem(curr); return; }
+            const cols = state.colCount;
+            if (e.key==='ArrowRight') next++; if (e.key==='ArrowLeft') next--; if (e.key==='ArrowDown') next+=cols; if (e.key==='ArrowUp') next-=cols;
+            if (next >= 0 && next < count && next !== curr) {
+                state.selection.clear(); state.selection.add(next); state.lastSelectedIdx = next;
+                const row = Math.floor(next / cols); const top = row * (state.itemHeight + state.gap);
+                if (top < dom.scroller.scrollTop || top + state.itemHeight > dom.scroller.scrollTop + dom.scroller.clientHeight) dom.scroller.scrollTop = top;
+                render.request(); actions.preview(next);
+            }
+        }
+        document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) dom.theater.classList.add('hidden'); });
+
+        /** --- CONVERTER LOGIC (Optimized) --- */
+        const converter = {
+            queue: [],
+            open() {
+                const indices = Array.from(state.selection);
+                if (indices.length === 0) return alert("ファイルを選択してください");
+                ui.clearPreviews(); 
+                this.queue = [];
+                indices.forEach(i => { const item = state.visibleItems[i]; if(item.type !== 'folder') this.queue.push(item); });
+                if (this.queue.length === 0) return alert("変換可能なファイルがありません");
+                dom.modal.classList.remove('hidden'); dom.convCountInfo.innerText = `対象: ${this.queue.length} ファイル`;
+                this.toggleResize(); dom.btnStartConv.disabled = false;
+            },
+            close() { dom.modal.classList.add('hidden'); dom.convLog.innerHTML = ""; },
+            toggleResize() { const mode = document.getElementById('convResizeMode').value; document.getElementById('convResizeWidth').className = mode === 'width' ? '' : 'hidden'; },
+            log(msg, type='info') {
+                const d = document.createElement('div'); d.innerText = msg;
+                d.className = `text-xs mb-1 ${type==='error'?'text-red-400':type==='success'?'text-green-400':'text-gray-400'}`;
+                dom.convLog.appendChild(d); dom.convLog.scrollTop = dom.convLog.scrollHeight;
+            },
+            updateProgress(pct, status, sub) {
+                if(pct !== null) { dom.convBar.style.width = pct + '%'; dom.convPct.innerText = Math.round(pct) + '%'; }
+                if(status) dom.convStatus.innerText = status;
+                if(sub) dom.convSub.innerText = sub;
+            },
+            async start() {
+                const destMode = document.getElementById('convSaveDest').value;
+                const deleteOrig = document.getElementById('convDeleteOrig').checked;
+                const dlMode = document.querySelector('input[name="convMode"]:checked').value;
+                if (deleteOrig && !confirm("【注意】変換成功後に元ファイルを削除します。")) return;
+
+                dom.btnStartConv.disabled = true; dom.convProgress.classList.remove('hidden');
+                
+                let customDirHandle = null;
+                if (destMode === 'custom' && dlMode === 'single') {
+                    try { customDirHandle = await window.showDirectoryPicker({ mode: 'readwrite' }); } catch(e) { dom.convProgress.classList.add('hidden'); dom.btnStartConv.disabled = false; return; }
+                }
+
+                const formatImg = document.getElementById('convImgFormat').value;
+                const formatAudio = document.getElementById('convAudioFormat').value;
+                const bitrate = document.getElementById('convBitrate').value;
+                const zipName = document.getElementById('convZipName').value || 'converted';
+                const prefix = document.getElementById('convPrefix').value;
+                const suffix = document.getElementById('convSuffix').value;
+                
+                const zip = (dlMode === 'zip') ? new JSZip() : null;
+                let successCount = 0;
+
+                for (let i = 0; i < this.queue.length; i++) {
+                    const item = this.queue[i];
+                    const originalName = item.name.substring(0, item.name.lastIndexOf('.')) || item.name;
+                    this.updateProgress((i / this.queue.length) * 100, `処理中 (${i+1}/${this.queue.length})`, item.name);
+                    
+                    try {
+                        // Allow UI to update
+                        await new Promise(r => setTimeout(r, 0));
+                        
+                        const file = await item.handle.getFile();
+                        let blob = null; let ext = '';
+
+                        if (item.type === 'image') {
+                            blob = await this.convertImage(file, formatImg);
+                            ext = (formatImg==='jpeg') ? 'jpg' : formatImg;
+                        } else if (item.type === 'audio' || item.type === 'video') {
+                            if (formatAudio === 'webm') {
+                                blob = await this.convertVideoToWebM(file, (p)=>this.updateProgress(null, null, `録画中 ${Math.round(p)}%`));
+                                ext = 'webm';
+                            } else {
+                                blob = await this.convertAudio(file, formatAudio, bitrate, (p)=>this.updateProgress(null, null, `エンコード中 ${Math.round(p)}%`));
+                                ext = formatAudio;
+                            }
+                        }
+
+                        if (blob) {
+                            const newName = `${prefix}${originalName}${suffix}.${ext}`;
+                            let saveSuccess = false;
+
+                            if (dlMode === 'zip') {
+                                zip.file(newName, blob);
+                                saveSuccess = true;
+                                this.log(`[ZIP] 追加: ${newName}`, 'success');
+                            } else {
+                                if (destMode === 'download') {
+                                    this.download(blob, newName);
+                                    saveSuccess = true;
+                                    this.log(`[DL] 保存: ${newName}`, 'success');
+                                } else {
+                                    const targetDir = (destMode === 'same') ? item.parentHandle : customDirHandle;
+                                    try {
+                                        const newFileHandle = await targetDir.getFileHandle(newName, { create: true });
+                                        const writable = await newFileHandle.createWritable();
+                                        await writable.write(blob);
+                                        await writable.close();
+                                        saveSuccess = true;
+                                        this.log(`[保存]完了: ${newName}`, 'success');
+                                    } catch(e) { this.log(`[保存]失敗: ${newName} (${e.message})`, 'error'); }
+                                }
+                            }
+
+                            if (saveSuccess && deleteOrig && dlMode === 'single') {
+                                try {
+                                    await item.handle.remove();
+                                    this.log(`[削除]元ファイルを削除しました: ${item.name}`, 'info');
+                                    const gIdx = state.allEntries.findIndex(e => e.path === item.path);
+                                    if (gIdx > -1) state.allEntries.splice(gIdx, 1);
+                                } catch(e) { this.log(`[削除]失敗: ${item.name}`, 'error'); }
+                            }
+                            if(saveSuccess) successCount++;
+                        }
+                    } catch(e) { console.error(e); this.log(`失敗 ${item.name}: ${e.message}`, 'error'); }
+                }
+
+                if (dlMode === 'zip' && successCount > 0) {
+                    this.updateProgress(100, "ZIP圧縮中...", "お待ちください");
+                    await new Promise(r => setTimeout(r, 100)); // UI Yield
+                    const content = await zip.generateAsync({type:"blob"});
+                    this.download(content, zipName + ".zip");
+                    this.log("ZIPダウンロード完了", 'success');
+                }
+
+                this.updateProgress(100, "完了", `成功: ${successCount}件`);
+                setTimeout(() => { dom.convProgress.classList.add('hidden'); logic.applyFilters(); }, 2000);
+                dom.btnStartConv.disabled = false;
+            },
             
-            selectedFiles = [];
-            updateFileListUI();
-            loadingOverlay.style.display = 'none';
-        }
-
-        // --- Image Logic ---
-        async function preProcessImages(files) {
-            const min = parseInt(minResolutionInput.value);
-            const passed = [];
-            for (const f of files) {
-                try {
-                    const p = await getImagePixels(f);
-                    if(p >= min) passed.push(f);
-                } catch { passed.push(f); }
-            }
-            return passed;
-        }
-        function getImagePixels(file) {
-            return new Promise((res, rej) => {
-                const i = new Image(); const u = URL.createObjectURL(file);
-                i.onload = () => { res(i.width*i.height); URL.revokeObjectURL(u); };
-                i.onerror = () => { URL.revokeObjectURL(u); rej(); };
-                i.src = u;
-            });
-        }
-        function convertImage(file, format) {
-            return new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = (e) => {
-                    const img = new Image();
+            download(blob, name) {
+                const u = URL.createObjectURL(blob); const a = document.createElement('a');
+                a.style.display='none'; a.href=u; a.download=name; document.body.appendChild(a); a.click();
+                setTimeout(() => { URL.revokeObjectURL(u); a.remove(); }, 1000);
+            },
+            
+            convertImage(file, format) {
+                return new Promise((resolve, reject) => {
+                    const img = new Image(); const u = URL.createObjectURL(file);
                     img.onload = () => {
                         const canvas = document.createElement('canvas');
-                        let w = img.width, h = img.height;
-                        const rMode = resizeModeSelect.value;
-                        const rWidth = parseInt(resizeWidthInput.value);
-                        if(rMode === 'width' && rWidth > 0) { w = rWidth; h = img.height * (rWidth / img.width); }
+                        let w = img.width; let h = img.height;
+                        const rMode = document.getElementById('convResizeMode').value;
+                        const rW = parseInt(document.getElementById('convResizeWidth').value);
+                        if(rMode === 'width' && rW > 0) { w = rW; h = img.height * (rW / img.width); }
                         canvas.width = w; canvas.height = h;
                         const ctx = canvas.getContext('2d');
-                        const bgColor = bgColorSelect.value;
-                        if (bgColor !== 'transparent') { ctx.fillStyle = bgColor; ctx.fillRect(0, 0, w, h); }
+                        ctx.imageSmoothingEnabled = true;
+                        ctx.imageSmoothingQuality = 'high';
+                        ctx.fillStyle = "#ffffff"; ctx.fillRect(0,0,w,h);
                         ctx.drawImage(img, 0, 0, w, h);
                         let mime = 'image/jpeg';
                         if(format==='webp') mime='image/webp'; else if(format==='png') mime='image/png';
-                        else if(format==='avif') mime='image/avif'; else if(format==='bmp') mime='image/bmp';
-                        else if(format==='ico') mime='image/x-icon';
-                        const quality = parseInt(imgQualityInput.value) / 100;
-                        canvas.toBlob(b => b ? resolve(b) : reject(new Error('Canvas Err')), mime, quality);
+                        else if(format==='avif') mime='image/avif'; else if(format==='ico') mime='image/x-icon';
+                        const q = parseInt(document.getElementById('convImgQuality').value) / 100;
+                        canvas.toBlob(b => { URL.revokeObjectURL(u); b ? resolve(b) : reject('Canvas Error'); }, mime, q);
                     };
-                    img.src = e.target.result;
-                };
-                reader.readAsDataURL(file);
-            });
-        }
+                    img.onerror = () => { URL.revokeObjectURL(u); reject('Image Load Error'); };
+                    img.src = u;
+                });
+            },
 
-        // --- Audio Logic ---
-        async function convertAudio(file, format, onProgress) {
-            const ctx = new (window.AudioContext || window.webkitAudioContext)();
-            const ab = await file.arrayBuffer();
-            const audioBuf = await ctx.decodeAudioData(ab);
-            const bitrate = parseInt(audioBitrateSelect.value);
-            
-            if(format === 'wav') return bufferToWave(audioBuf, audioBuf.length);
-            if(format === 'aiff') return bufferToAiff(audioBuf, audioBuf.length);
-            if(format === 'mp3') return await bufferToMp3(audioBuf, bitrate, onProgress);
-            if(['m4a','webm','ogg'].includes(format)) return await recordAudio(audioBuf, format, onProgress);
-            throw new Error('Format Error');
-        }
+            async convertAudio(file, format, bitrate, onProg) {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                try {
+                    const ab = await file.arrayBuffer();
+                    const buf = await ctx.decodeAudioData(ab);
+                    
+                    if(format === 'wav') {
+                        const b = this.bufferToWave(buf, buf.length);
+                        return b;
+                    }
+                    if(format === 'mp3') {
+                        return await this.bufferToMp3(buf, bitrate, onProg);
+                    }
+                    if(format === 'm4a') {
+                        // Pass ctx to close it later if needed, but recordAudio makes its own context in this implementation?
+                        // Wait, recordAudio uses a new context in the original code.
+                        // Let's use the current buffer.
+                        return await this.recordAudio(buf, 'm4a', onProg);
+                    }
+                    throw new Error("Unsupported Format");
+                } finally {
+                    if (ctx.state !== 'closed') ctx.close();
+                }
+            },
 
-        // --- Video Logic (New!) ---
-        function convertVideoToWebM(file, onProgress) {
-            return new Promise((resolve, reject) => {
-                const video = document.createElement('video');
-                video.src = URL.createObjectURL(file);
-                video.muted = false; // We want audio
-                // video.style.display = 'none'; // Keep hidden
-                // Append to body just in case (needed for some browsers to play)
-                // document.body.appendChild(video); 
+            async convertVideoToWebM(file, onProg) {
+                return new Promise((resolve, reject) => {
+                    const video = document.createElement('video');
+                    video.src = URL.createObjectURL(file); video.muted = true; // Mute for recording to avoid feedback
+                    video.onloadedmetadata = () => {
+                        const stream = video.captureStream();
+                        let mime = 'video/webm;codecs=vp9,opus';
+                        if(!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8,opus';
+                        if(!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
+                        
+                        // Increase bitrate for better quality (5Mbps)
+                        const rec = new MediaRecorder(stream, {mimeType:mime, videoBitsPerSecond: 5000000});
+                        const chunks = [];
+                        rec.ondataavailable = e => { if(e.data.size>0) chunks.push(e.data); };
+                        rec.onstop = () => { URL.revokeObjectURL(video.src); resolve(new Blob(chunks, {type:mime})); };
+                        
+                        const dur = video.duration; const start = Date.now();
+                        const timer = setInterval(() => {
+                            const p = Math.min(99, ((Date.now()-start)/1000/dur)*100);
+                            if(onProg) onProg(p);
+                        }, 500);
+                        video.onended = () => { clearInterval(timer); rec.stop(); };
+                        rec.start(); video.play().catch(reject);
+                    };
+                    video.onerror = reject;
+                });
+            },
 
-                video.onloadedmetadata = () => {
-                    const stream = video.captureStream();
-                    // Try to use a good codec if available
-                    let mimeType = 'video/webm;codecs=vp9,opus';
-                    if (!MediaRecorder.isTypeSupported(mimeType)) {
-                        mimeType = 'video/webm;codecs=vp8,opus';
-                        if (!MediaRecorder.isTypeSupported(mimeType)) {
-                            mimeType = 'video/webm';
-                        }
+            bufferToWave(ab, len) {
+                let n = ab.numberOfChannels, l = len*n*2+44, b = new ArrayBuffer(l), v = new DataView(b), p = 0;
+                const s = str => { for(let i=0;i<str.length;i++) v.setUint8(p++, str.charCodeAt(i)); };
+                s("RIFF"); v.setUint32(p, l-8, true); p+=4; s("WAVE"); s("fmt "); v.setUint32(p, 16, true); p+=4;
+                v.setUint16(p, 1, true); p+=2; v.setUint16(p, n, true); p+=2; v.setUint32(p, ab.sampleRate, true); p+=4;
+                v.setUint32(p, ab.sampleRate*2*n, true); p+=4; v.setUint16(p, n*2, true); p+=2; v.setUint16(p, 16, true); p+=2;
+                s("data"); v.setUint32(p, l-p-4, true); p+=4;
+                for (let i=0; i<len; i++) for (let c=0; c<n; c++) {
+                    let val = Math.max(-1, Math.min(1, ab.getChannelData(c)[i]));
+                    v.setInt16(p, val < 0 ? val*0x8000 : val*0x7FFF, true); p+=2;
+                }
+                return new Blob([b], {type:"audio/wav"});
+            },
+
+            async bufferToMp3(buf, br, onProg) {
+                const ch = buf.numberOfChannels, sr = buf.sampleRate;
+                const enc = new lamejs.Mp3Encoder(ch, sr, parseInt(br));
+                const data = [], left = buf.getChannelData(0), right = ch>1?buf.getChannelData(1):left;
+                const blk = 1152;
+                
+                // Process in chunks to avoid UI freeze
+                for(let i=0; i<left.length; i+=blk) {
+                    // Yield to main thread every ~50 blocks
+                    if (i % (blk * 50) === 0) {
+                        if (onProg) onProg((i/left.length)*100);
+                        await new Promise(r => setTimeout(r, 0));
                     }
 
-                    const recorder = new MediaRecorder(stream, { mimeType });
-                    const chunks = [];
-
-                    recorder.ondataavailable = e => {
-                        if (e.data.size > 0) chunks.push(e.data);
-                    };
-
-                    recorder.onstop = () => {
-                        const blob = new Blob(chunks, { type: mimeType });
-                        resolve(blob);
-                        URL.revokeObjectURL(video.src);
-                        // video.remove();
-                    };
-
-                    // Progress simulation based on duration
-                    const duration = video.duration;
-                    const startTime = Date.now();
-                    const progressTimer = setInterval(() => {
-                        const elapsed = (Date.now() - startTime) / 1000;
-                        let p = (elapsed / duration) * 100;
-                        if (p > 99) p = 99;
-                        if (onProgress) onProgress(p);
-                    }, 250);
-
-                    video.onended = () => {
-                        clearInterval(progressTimer);
-                        if (onProgress) onProgress(100);
-                        recorder.stop();
-                    };
-
-                    recorder.start();
-                    video.play().catch(e => reject(new Error("Video playback failed (User interaction needed?)")));
-                };
-                
-                video.onerror = () => reject(new Error("Video load error"));
-            });
-        }
-
-        // --- PCM Encoders ---
-        function bufferToWave(ab, len) { return encodePCM(ab, len, false); }
-        function bufferToAiff(ab, len) { return encodePCM(ab, len, true); }
-        function encodePCM(ab, len, isAiff) {
-            let n = ab.numberOfChannels, l = len*n*2 + (isAiff?54:44), b = new ArrayBuffer(l), v = new DataView(b), p = 0;
-            const setS = (s) => { for(let i=0;i<s.length;i++) v.setUint8(p++,s.charCodeAt(i)); };
-            const setU32 = (d) => { v.setUint32(p,d,!isAiff); p+=4; };
-            const setU16 = (d) => { v.setUint16(p,d,!isAiff); p+=2; };
-            if(isAiff) { setS("FORM"); setU32(l-8); setS("AIFF"); setS("COMM"); setU32(18); setU16(n); setU32(len); setU16(16); setS("NONE"); setS("NONE"); }
-            else { setS("RIFF"); setU32(l-8); setS("WAVE"); setS("fmt "); setU32(16); setU16(1); setU16(n); setU32(ab.sampleRate); setU32(ab.sampleRate*2*n); setU16(n*2); setU16(16); setS("data"); setU32(l-p-4); }
-            let channels=[]; for(let i=0;i<n;i++) channels.push(ab.getChannelData(i));
-            let pos=0; let offset = isAiff ? 54 : 44;
-            while(pos < len && offset < l) {
-                for(let i=0; i<n; i++) {
-                    let s = Math.max(-1, Math.min(1, channels[i][pos]));
-                    s = (s < 0 ? s * 0x8000 : s * 0x7FFF) | 0;
-                    v.setInt16(offset, s, !isAiff); offset+=2;
+                    const l = left.subarray(i, i+blk), r = right.subarray(i, i+blk);
+                    const l16 = new Int16Array(l.length), r16 = new Int16Array(r.length);
+                    
+                    // Convert float to int16 with clamping
+                    for(let j=0; j<l.length; j++) { 
+                        let lv = l[j], rv = r[j];
+                        l16[j] = lv < 0 ? Math.max(lv * 0x8000, -0x8000) : Math.min(lv * 0x7FFF, 0x7FFF);
+                        r16[j] = rv < 0 ? Math.max(rv * 0x8000, -0x8000) : Math.min(rv * 0x7FFF, 0x7FFF);
+                    }
+                    
+                    const mb = (ch===1)?enc.encodeBuffer(l16):enc.encodeBuffer(l16,r16);
+                    if(mb.length>0) data.push(mb);
                 }
-                pos++;
+                const mb = enc.flush(); if(mb.length>0) data.push(mb);
+                return new Blob(data, {type:'audio/mp3'});
+            },
+
+            recordAudio(buf, fmt, onProg) {
+                return new Promise((res, rej) => {
+                    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                    let mime = (fmt==='m4a') ? (MediaRecorder.isTypeSupported('audio/mp4')?'audio/mp4':'audio/aac') : 'audio/webm';
+                    if(!MediaRecorder.isTypeSupported(mime)) { ctx.close(); return rej('Format not supported'); }
+                    
+                    const dst = ctx.createMediaStreamDestination();
+                    const rec = new MediaRecorder(dst.stream, {mimeType:mime});
+                    const chunks = []; rec.ondataavailable = e => chunks.push(e.data);
+                    
+                    rec.onstop = () => { 
+                        res(new Blob(chunks, {type:mime})); 
+                        ctx.close(); // Important: Close the context
+                    };
+                    
+                    const src = ctx.createBufferSource(); src.buffer = buf; src.connect(dst);
+                    const dur = buf.duration; const start = Date.now();
+                    const t = setInterval(() => { const p = Math.min(99, ((Date.now()-start)/1000/dur)*100); if(onProg) onProg(p); }, 200);
+                    
+                    rec.start(); src.start(0); 
+                    src.onended = () => { clearInterval(t); rec.stop(); };
+                });
             }
-            return new Blob([b], {type: isAiff ? "audio/aiff" : "audio/wav"});
-        }
-
-        async function bufferToMp3(buf, bitrate, onProgress) {
-            const ch = buf.numberOfChannels, sr = buf.sampleRate;
-            const enc = new lamejs.Mp3Encoder(ch, sr, bitrate);
-            const data = [], left = buf.getChannelData(0), right = ch>1?buf.getChannelData(1):left;
-            const blk = 1152;
-            const totalSamples = left.length;
-
-            for(let i=0; i<totalSamples; i+=blk) {
-                if (i % (blk * 50) === 0) {
-                    if (onProgress) onProgress((i / totalSamples) * 100);
-                    await new Promise(r => setTimeout(r, 0));
-                }
-                const l = left.subarray(i, i+blk), r = right.subarray(i, i+blk);
-                const l16 = new Int16Array(l.length), r16 = new Int16Array(r.length);
-                for(let j=0; j<l.length; j++) { l16[j] = l[j]<0?l[j]*0x8000:l[j]*0x7FFF; r16[j] = r[j]<0?r[j]*0x8000:r[j]*0x7FFF; }
-                const mb = (ch===1)?enc.encodeBuffer(l16):enc.encodeBuffer(l16,r16);
-                if(mb.length>0) data.push(mb);
-            }
-            const mb = enc.flush();
-            if(mb.length>0) data.push(mb);
-            if (onProgress) onProgress(100);
-            return new Blob(data, {type:'audio/mp3'});
-        }
-
-        function recordAudio(buf, fmt, onProgress) {
-            return new Promise((res, rej) => {
-                const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                let mime;
-                if(fmt==='m4a') mime = MediaRecorder.isTypeSupported('audio/mp4')?'audio/mp4':'audio/aac';
-                if(fmt==='webm') mime = 'audio/webm;codecs=opus';
-                if(fmt==='ogg') mime = 'audio/ogg;codecs=opus';
-                if(!mime || !MediaRecorder.isTypeSupported(mime)) return rej(new Error('Browser not supported'));
-                const dest = ctx.createMediaStreamDestination();
-                const rec = new MediaRecorder(dest.stream, {mimeType: mime});
-                const chunks = [];
-                rec.ondataavailable = e => chunks.push(e.data);
-                rec.onstop = () => { 
-                    if(onProgress) onProgress(100);
-                    res(new Blob(chunks, {type:mime})); ctx.close(); 
-                };
-                const src = ctx.createBufferSource(); src.buffer = buf; src.connect(dest);
-                const duration = buf.duration;
-                const startTime = Date.now();
-                const progressTimer = setInterval(() => {
-                    const elapsed = (Date.now() - startTime) / 1000;
-                    let p = (elapsed / duration) * 100;
-                    if(p > 99) p = 99;
-                    if(onProgress) onProgress(p);
-                }, 100);
-                rec.start(); src.start(0); src.onended = () => {
-                    clearInterval(progressTimer);
-                    rec.stop();
-                };
-            });
-        }
-
-        function log(m, t='') {
-            const d = document.createElement('div'); d.textContent = m;
-            if(t==='success') d.className='log-success'; if(t==='error') d.className='log-error';
-            if(t==='warn') d.className='log-warn'; if(t==='info') d.className='log-info';
-            if(t==='log-time') d.className='log-time';
-            statusDiv.appendChild(d); statusDiv.scrollTop = statusDiv.scrollHeight;
-        }
-        function downloadBlob(b, n) {
-            const u = URL.createObjectURL(b); const a = document.createElement('a');
-            a.style.display = 'none'; a.href = u; a.download = n;
-            document.body.appendChild(a); a.click();
-            setTimeout(() => { URL.revokeObjectURL(u); a.remove(); }, 100);
-        }
+        };
     </script>
 </body>
 </html>
