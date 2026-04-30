@@ -3,14 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Ultimate Media Workstation (Optimized)</title>
+    <title>メディアコンバーター</title>
     <link rel="icon" type="image/webp" href="favicon.webp">
     <!-- Libraries -->
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js"></script>
-
+<!-- 以下の1行を <head> の中に追加 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <style>
         /* --- Base & Theme --- */
         :root { --bg-dark: #0f172a; --bg-panel: #1e293b; --accent: #3b82f6; }
@@ -227,13 +228,18 @@
                         <span class="settings-label"><i class="fa-solid fa-music mr-1"></i> 音声 / 動画設定</span>
                         <div class="space-y-3">
                             <select id="convAudioFormat">
-                                <optgroup label="音声変換">
+                                <optgroup label="音声変換 / 動画からの音声抽出">
                                     <option value="mp3">MP3 (高速)</option>
-                                    <option value="wav">WAV (高速)</option>
+                                    <option value="wav">WAV (高品質)</option>
                                     <option value="m4a">AAC/M4A (録音)</option>
                                 </optgroup>
                                 <optgroup label="動画変換">
-                                    <option value="webm">WebM (録画)</option>
+                                    <option value="mp4">MP4 (録画・最新ブラウザ用)</option>
+                                    <option value="webm">WebM (録画・標準)</option>
+                                </optgroup>
+                                <optgroup label="テキスト変換">
+                                    <option value="txt">TXT (Shift-JIS等の文字化けをUTF-8へ修復)</option>
+                                    <option value="pdf">PDF (文書化)</option>
                                 </optgroup>
                             </select>
                             <select id="convBitrate">
@@ -416,6 +422,7 @@
                 document.getElementById('browserModal').classList.remove('hidden');
                 document.getElementById('btnOpen').classList.add('opacity-50', 'cursor-not-allowed');
                 document.getElementById('btnOpen').title = "お使いのブラウザでは利用できません";
+                return; // ★追加: ここで処理を完全にストップさせる
             }
 
             await db.init();
@@ -497,6 +504,7 @@
             if (['jpg','jpeg','png','gif','webp','svg','bmp','ico','avif'].includes(ext)) return 'image';
             if (['mp4','webm','mov','mkv','avi','wmv'].includes(ext)) return 'video';
             if (['mp3','wav','ogg','opus','m4a','flac','aac'].includes(ext)) return 'audio';
+            if (['txt','md','csv','json','js','html','css','xml','log'].includes(ext)) return 'text';
             return null;
         }
 
@@ -584,7 +592,9 @@
                     if (item.type === 'folder') icon = `<i class="fa-solid fa-folder text-yellow-500 text-4xl"></i>`;
                     else if (item.type === 'image') icon = `<i class="fa-regular fa-image text-purple-400 text-3xl"></i>`;
                     else if (item.type === 'video') icon = `<i class="fa-solid fa-film text-red-400 text-3xl"></i>`;
-                    else icon = `<i class="fa-solid fa-music text-green-400 text-3xl"></i>`;
+                    else if (item.type === 'audio') icon = `<i class="fa-solid fa-music text-green-400 text-3xl"></i>`;
+                    else if (item.type === 'text') icon = `<i class="fa-solid fa-file-lines text-gray-400 text-3xl"></i>`; // ★追加
+                    else icon = `<i class="fa-solid fa-file text-gray-500 text-3xl"></i>`;
 
                     if (state.viewMode === 'grid') {
                         html += `<div class="virtual-item flex flex-col items-center justify-center rounded bg-gray-800 border ${isSel?'selected-item':'border-gray-700 hover:bg-gray-700'}" style="width:${itemWidth}px; height:${itemHeight}px; transform:translate(${left}px, ${top}px)" onclick="actions.clickItem(event, ${i})" ondblclick="actions.openItem(${i})"><div class="relative mb-2">${icon}${isFav?'<i class="fa-solid fa-star text-yellow-400 absolute -top-1 -right-4 text-xs drop-shadow"></i>':''}</div><div class="text-xs text-center w-full truncate px-2 text-gray-300">${item.name}</div></div>`;
@@ -606,7 +616,8 @@
             },
             renderBreadcrumbs() {
                 const parts = state.currentPath.split('/').filter(Boolean);
-                let html = `<button onclick="actions.navTo('')" class="hover:text-white"><i class="fa-solid fa-house"></i></button>`;
+                // 修正: buttonタグからspanタグに変更し、breadcrumb-itemクラスを付与
+                let html = `<span class="breadcrumb-item cursor-pointer hover:text-white" onclick="actions.navTo('')"><i class="fa-solid fa-house"></i></span>`;
                 let accum = ""; parts.forEach(p => { accum += p + "/"; html += `<span class="breadcrumb-item cursor-pointer hover:text-white" onclick="actions.navTo('${accum}')">${p}</span>`; });
                 dom.breadcrumbs.innerHTML = html;
             },
@@ -661,7 +672,17 @@
                     if (item.type === 'image') html = `<img src="${url}" class="max-w-full max-h-full object-contain">`;
                     else if (item.type === 'video') html = `<video id="activeMedia" src="${url}" controls autoplay class="max-w-full max-h-full"></video>`;
                     else if (item.type === 'audio') html = `<div class="text-center"><i class="fa-solid fa-music text-6xl animate-pulse mb-6 block text-green-400"></i><audio id="activeMedia" src="${url}" controls autoplay></audio></div>`;
-
+                    else if (item.type === 'text') {
+                        const buffer = await file.arrayBuffer();
+                        let textData = "";
+                        try {
+                            textData = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+                        } catch(e) {
+                            textData = new TextDecoder('shift-jis').decode(buffer);
+                        }
+                        const escaped = textData.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                        html = `<pre class="w-full h-full p-4 overflow-auto text-sm text-gray-300 bg-gray-950 font-mono whitespace-pre-wrap select-text text-left">${escaped}</pre>`;
+                    }
                     let target = dom.pcPreview;
                     if (!dom.theater.classList.contains('hidden')) target = dom.theaterContent;
                     else if (window.innerWidth < 768) { target = dom.mobilePreview; ui.openDrawer(); }
@@ -686,13 +707,48 @@
             changeSpeed(v) { const m = document.getElementById('activeMedia'); if(m) m.playbackRate = parseFloat(v); },
             async delete() {
                 const sels = Array.from(state.selection); if(!sels.length || !confirm(`${sels.length}件を削除しますか？`)) return;
-                for(let idx of sels) { const item = state.visibleItems[idx]; try { await item.handle.remove(); } catch(e){} const gIdx = state.allEntries.findIndex(e => e.path === item.path); if (gIdx > -1) state.allEntries.splice(gIdx, 1); }
+                for(let idx of sels) { 
+                    const item = state.visibleItems[idx]; 
+                    try { await item.handle.remove(); } catch(e){} 
+                    
+                    // ★削除時にお気に入りからも消去する
+                    if (state.favorites.has(item.path)) await db.toggleFav(item.path);
+                    
+                    const gIdx = state.allEntries.findIndex(e => e.path === item.path); 
+                    if (gIdx > -1) state.allEntries.splice(gIdx, 1); 
+                }
                 state.selection.clear(); ui.clearPreviews(); ui.closeDrawer(); logic.applyFilters();
             },
             async rename() {
                 const sels = Array.from(state.selection); if(sels.length !== 1) return alert('1つだけ選択してください');
                 const item = state.visibleItems[sels[0]]; const newName = prompt("名前を変更:", item.name); if(!newName || newName === item.name) return;
-                try { await item.handle.move(newName); item.name = newName; const parts = item.path.split('/'); parts.pop(); item.path = parts.join('/') + '/' + newName; logic.applyFilters(); this.preview(sels[0]); } catch(e) { alert("リネーム失敗"); }
+                try { 
+                    // ★安全なリネーム（move未対応時は作成→コピー→削除）
+                    let newHandle;
+                    if (item.handle.move) {
+                        await item.handle.move(newName);
+                    } else {
+                        newHandle = await item.parentHandle.getFileHandle(newName, { create: true });
+                        const writable = await newHandle.createWritable();
+                        const file = await item.handle.getFile();
+                        await writable.write(file); await writable.close();
+                        await item.handle.remove();
+                    }
+                    
+                    const oldPath = item.path;
+                    item.name = newName; 
+                    if(newHandle) item.handle = newHandle;
+                    const parts = item.path.split('/'); parts.pop(); 
+                    item.path = parts.join('/') + '/' + newName; 
+
+                    // ★Fav登録されていたら新しいパスに引き継ぐ
+                    if (state.favorites.has(oldPath)) {
+                        await db.toggleFav(oldPath);
+                        await db.toggleFav(item.path);
+                    }
+                    
+                    logic.applyFilters(); this.preview(sels[0]); 
+                } catch(e) { alert("リネーム失敗: " + e.message); }
             },
             async toggleFav() { const sels = Array.from(state.selection); for (let idx of sels) await db.toggleFav(state.visibleItems[idx].path); render.request(); if(sels.length===1) this.preview(sels[0]); },
             toggleTheater() { 
@@ -722,7 +778,12 @@
             if (e.key === 'Escape') { if(!dom.theater.classList.contains('hidden')) actions.toggleTheater(); else if(dom.mobileDrawer.classList.contains('active')) ui.closeDrawer(); else if(!dom.modal.classList.contains('hidden')) converter.close(); else { state.selection.clear(); render.request(); ui.updateActionBar(); ui.clearPreviews(); } return; }
             if (e.key === 'Enter') { actions.openItem(curr); return; }
             const cols = state.colCount;
-            if (e.key==='ArrowRight') next++; if (e.key==='ArrowLeft') next--; if (e.key==='ArrowDown') next+=cols; if (e.key==='ArrowUp') next-=cols;
+            if (state.viewMode === 'list') {
+                if (e.key==='ArrowDown') next++; if (e.key==='ArrowUp') next--;
+            } else {
+                if (e.key==='ArrowRight') next++; if (e.key==='ArrowLeft') next--; 
+                if (e.key==='ArrowDown') next+=cols; if (e.key==='ArrowUp') next-=cols;
+            }
             if (next >= 0 && next < count && next !== curr) {
                 state.selection.clear(); state.selection.add(next); state.lastSelectedIdx = next;
                 const row = Math.floor(next / cols); const top = row * (state.itemHeight + state.gap);
@@ -734,19 +795,36 @@
 
         /** --- CONVERTER LOGIC (Optimized) --- */
         const converter = {
-            queue: [],
+            queue:[],
             open() {
                 const indices = Array.from(state.selection);
                 if (indices.length === 0) return alert("ファイルを選択してください");
                 ui.clearPreviews(); 
-                this.queue = [];
+                this.queue =[];
                 indices.forEach(i => { const item = state.visibleItems[i]; if(item.type !== 'folder') this.queue.push(item); });
                 if (this.queue.length === 0) return alert("変換可能なファイルがありません");
                 dom.modal.classList.remove('hidden'); dom.convCountInfo.innerText = `対象: ${this.queue.length} ファイル`;
-                this.toggleResize(); dom.btnStartConv.disabled = false;
+                this.toggleResize(); 
+                this.toggleMode(); // ★追加
+                dom.btnStartConv.disabled = false;
             },
             close() { dom.modal.classList.add('hidden'); dom.convLog.innerHTML = ""; },
-            toggleResize() { const mode = document.getElementById('convResizeMode').value; document.getElementById('convResizeWidth').className = mode === 'width' ? '' : 'hidden'; },
+            
+            // ★追加: ZIPモード時のUI制御
+            toggleMode() {
+                const isZip = document.querySelector('input[name="convMode"]:checked').value === 'zip';
+                document.getElementById('convSaveDest').disabled = isZip;
+                document.getElementById('convDeleteOrig').disabled = isZip;
+                const zipNameInput = document.getElementById('convZipName');
+                if(isZip) zipNameInput.classList.remove('hidden'); else zipNameInput.classList.add('hidden');
+            },
+
+            // ★修正: classNameの上書きでCSSが壊れないように classList を使用
+            toggleResize() { 
+                const mode = document.getElementById('convResizeMode').value; 
+                const el = document.getElementById('convResizeWidth');
+                if (mode === 'width') el.classList.remove('hidden'); else el.classList.add('hidden'); 
+            },
             log(msg, type='info') {
                 const d = document.createElement('div'); d.innerText = msg;
                 d.className = `text-xs mb-1 ${type==='error'?'text-red-400':type==='success'?'text-green-400':'text-gray-400'}`;
@@ -796,13 +874,19 @@
                             blob = await this.convertImage(file, formatImg);
                             ext = (formatImg==='jpeg') ? 'jpg' : formatImg;
                         } else if (item.type === 'audio' || item.type === 'video') {
-                            if (formatAudio === 'webm') {
-                                blob = await this.convertVideoToWebM(file, (p)=>this.updateProgress(null, null, `録画中 ${Math.round(p)}%`));
-                                ext = 'webm';
+                            if (formatAudio === 'webm' || formatAudio === 'mp4') {
+                                this.log(`⚠️ 動画変換中は別タブを開いたり最小化しないでください（録画が停止・失敗します）`, 'error');
+                                const res = await this.convertVideo(file, formatAudio, (p)=>this.updateProgress(null, null, `録画中 ${p > 0 ? Math.round(p) + '%' : '(進行度不明)'}`));
+                                blob = res.blob;
+                                ext = res.ext; // ブラウザがMP4非対応の場合は自動でwebmになります
                             } else {
-                                blob = await this.convertAudio(file, formatAudio, bitrate, (p)=>this.updateProgress(null, null, `エンコード中 ${Math.round(p)}%`));
+                                blob = await this.convertAudio(file, formatAudio, bitrate, (p)=>this.updateProgress(null, null, `エンコード中 ${p > 0 ? Math.round(p) + '%' : '(進行度不明)'}`));
                                 ext = formatAudio;
                             }
+                        } else if (item.type === 'text') {
+                            const txtFormat = (formatAudio === 'pdf') ? 'pdf' : 'txt';
+                            blob = await this.convertText(file, txtFormat, (p)=>this.updateProgress(null, null, `テキスト処理中...`));
+                            ext = txtFormat;
                         }
 
                         if (blob) {
@@ -827,17 +911,38 @@
                                         await writable.close();
                                         saveSuccess = true;
                                         this.log(`[保存]完了: ${newName}`, 'success');
+
+                                        // ★追加: 同じフォルダに保存した場合はリストに即座に追加して反映させる
+                                        if (destMode === 'same') {
+                                            state.allEntries.push({
+                                                type: getFileType(ext) || 'unknown',
+                                                name: newName,
+                                                ext: ext,
+                                                path: item.parent + newName,
+                                                parent: item.parent,
+                                                handle: newFileHandle,
+                                                parentHandle: targetDir,
+                                                size: blob.size,
+                                                date: Date.now()
+                                            });
+                                        }
                                     } catch(e) { this.log(`[保存]失敗: ${newName} (${e.message})`, 'error'); }
                                 }
                             }
 
                             if (saveSuccess && deleteOrig && dlMode === 'single') {
-                                try {
-                                    await item.handle.remove();
-                                    this.log(`[削除]元ファイルを削除しました: ${item.name}`, 'info');
-                                    const gIdx = state.allEntries.findIndex(e => e.path === item.path);
-                                    if (gIdx > -1) state.allEntries.splice(gIdx, 1);
-                                } catch(e) { this.log(`[削除]失敗: ${item.name}`, 'error'); }
+                                // 修正: 保存先が「same」かつファイル名が同一（上書き）の場合は削除しない
+                                const isOverwrite = (destMode === 'same' && newName === item.name);
+                                if (!isOverwrite) {
+                                    try {
+                                        await item.handle.remove();
+                                        this.log(`[削除]元ファイルを削除しました: ${item.name}`, 'info');
+                                        const gIdx = state.allEntries.findIndex(e => e.path === item.path);
+                                        if (gIdx > -1) state.allEntries.splice(gIdx, 1);
+                                    } catch(e) { this.log(`[削除]失敗: ${item.name}`, 'error'); }
+                                } else {
+                                    this.log(`[スキップ]上書き保存のため元ファイルの削除は行いません`, 'info');
+                                }
                             }
                             if(saveSuccess) successCount++;
                         }
@@ -913,32 +1018,111 @@
                     if (ctx.state !== 'closed') ctx.close();
                 }
             },
-
-            async convertVideoToWebM(file, onProg) {
+async convertVideo(file, format, onProg) {
                 return new Promise((resolve, reject) => {
                     const video = document.createElement('video');
-                    video.src = URL.createObjectURL(file); video.muted = true; // Mute for recording to avoid feedback
+                    video.src = URL.createObjectURL(file); video.muted = true;
                     video.onloadedmetadata = () => {
                         const stream = video.captureStream();
-                        let mime = 'video/webm;codecs=vp9,opus';
-                        if(!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8,opus';
-                        if(!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm';
+                        let mime = '';
                         
-                        // Increase bitrate for better quality (5Mbps)
-                        const rec = new MediaRecorder(stream, {mimeType:mime, videoBitsPerSecond: 5000000});
-                        const chunks = [];
+                        // MP4が選ばれた場合、ブラウザの対応状況をチェック
+                        if (format === 'mp4') {
+                            mime = 'video/mp4;codecs=avc1,mp4a.40.2';
+                            if (!MediaRecorder.isTypeSupported(mime)) mime = 'video/mp4';
+                            if (!MediaRecorder.isTypeSupported(mime)) {
+                                converter.log('ご利用のブラウザはMP4直接保存に非対応のため、WebMで代替保存します', 'error');
+                                mime = 'video/webm;codecs=vp9,opus'; format = 'webm';
+                            }
+                        } else {
+                            mime = 'video/webm;codecs=vp9,opus';
+                            if(!MediaRecorder.isTypeSupported(mime)) mime = 'video/webm;codecs=vp8,opus';
+                        }
+                        if(!MediaRecorder.isTypeSupported(mime)) mime = ''; // デフォルトに任せる
+                        
+                        const options = { videoBitsPerSecond: 5000000 };
+                        if (mime) options.mimeType = mime;
+                        
+                        const rec = new MediaRecorder(stream, options);
+                        const chunks =[];
                         rec.ondataavailable = e => { if(e.data.size>0) chunks.push(e.data); };
-                        rec.onstop = () => { URL.revokeObjectURL(video.src); resolve(new Blob(chunks, {type:mime})); };
+                        rec.onstop = () => { 
+                            URL.revokeObjectURL(video.src); 
+                            const finalExt = mime.includes('mp4') ? 'mp4' : 'webm';
+                            resolve({ blob: new Blob(chunks, {type: mime || 'video/webm'}), ext: finalExt }); 
+                        };
                         
                         const dur = video.duration; const start = Date.now();
                         const timer = setInterval(() => {
-                            const p = Math.min(99, ((Date.now()-start)/1000/dur)*100);
-                            if(onProg) onProg(p);
+                            if (isFinite(dur) && dur > 0) {
+                                const p = Math.min(99, ((Date.now()-start)/1000/dur)*100);
+                                if(onProg) onProg(p);
+                            } else {
+                                if(onProg) onProg(0);
+                            }
                         }, 500);
                         video.onended = () => { clearInterval(timer); rec.stop(); };
                         rec.start(); video.play().catch(reject);
                     };
                     video.onerror = reject;
+                });
+            },
+
+            async convertText(file, format) {
+                return new Promise(async (resolve, reject) => {
+                    try {
+                        const buffer = await file.arrayBuffer();
+                        let textStr = "";
+                        
+                        // 文字コードの自動判定 (UTF-8でデコードしてエラーならShift-JISを試す)
+                        try {
+                            textStr = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
+                        } catch (e) {
+                            textStr = new TextDecoder('shift-jis').decode(buffer);
+                            converter.log('Shift-JISを検出したため、UTF-8へ変換しました', 'info');
+                        }
+
+                        if (format === 'txt') {
+                            // 文字化け防止のためBOM付きUTF-8として出力
+                            const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+                            const textBlob = new Blob([bom, textStr], { type: 'text/plain;charset=utf-8' });
+                            resolve(textBlob);
+                        } 
+                        else if (format === 'pdf') {
+                            if (typeof html2pdf === 'undefined') {
+                                return reject(new Error("PDF変換ライブラリが読み込まれていません"));
+                            }
+                            
+                            // PDFレンダリング用の非表示要素を作成
+                            const div = document.createElement('div');
+                            div.style.padding = '15mm';
+                            div.style.fontFamily = '"Noto Sans JP", "Hiragino Sans", "Meiryo", sans-serif';
+                            div.style.fontSize = '12px';
+                            div.style.whiteSpace = 'pre-wrap';
+                            div.style.wordWrap = 'break-word';
+                            div.style.color = '#000';
+                            div.style.background = '#fff';
+                            div.style.width = '210mm'; // A4サイズ近似
+                            div.innerText = textStr;
+                            
+                            document.body.appendChild(div);
+                            div.style.position = 'absolute'; div.style.left = '-9999px';
+
+                            const opt = {
+                                margin:       0, // div側でpaddingを取るためマージン0
+                                filename:     'document.pdf',
+                                image:        { type: 'jpeg', quality: 0.98 },
+                                html2canvas:  { scale: 2, useCORS: true },
+                                jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+                            };
+
+                            const pdfBlob = await html2pdf().set(opt).from(div).output('blob');
+                            document.body.removeChild(div);
+                            resolve(pdfBlob);
+                        }
+                    } catch (err) {
+                        reject(err);
+                    }
                 });
             },
 
@@ -1004,7 +1188,15 @@
                     
                     const src = ctx.createBufferSource(); src.buffer = buf; src.connect(dst);
                     const dur = buf.duration; const start = Date.now();
-                    const t = setInterval(() => { const p = Math.min(99, ((Date.now()-start)/1000/dur)*100); if(onProg) onProg(p); }, 200);
+                    const t = setInterval(() => { 
+                        // ★修正: durが不正な値（NaNやInfinity）の時にバグらないようにする
+                        if (isFinite(dur) && dur > 0) {
+                            const p = Math.min(99, ((Date.now()-start)/1000/dur)*100); 
+                            if(onProg) onProg(p); 
+                        } else {
+                            if(onProg) onProg(0); // NaNを回避
+                        }
+                    }, 200);
                     
                     rec.start(); src.start(0); 
                     src.onended = () => { clearInterval(t); rec.stop(); };
